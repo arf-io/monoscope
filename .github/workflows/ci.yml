@@ -1,0 +1,121 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preset and engine tests (README)
+        run: python3 -m unittest -v tests.test_presets tests.test_monoscope
+
+      - name: Picker tests
+        run: python3 -m unittest -v tests.test_picker
+
+  exporters:
+    name: exporters (Slang, ReShade, WebGL2)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Slang exporter's --validate runs glslangValidator on every pass.
+      - name: Install glslang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends glslang-tools
+          glslangValidator --version | head -n 1
+
+      - name: Slang pack for all 62 presets, validated
+        run: |
+          python3 tools/transpile_slang.py --out "$RUNNER_TEMP/slang" --validate | tee "$RUNNER_TEMP/slang.log"
+          grep -q 'generated 62 presets' "$RUNNER_TEMP/slang.log"
+          grep -q 'validation: ALL PASS' "$RUNNER_TEMP/slang.log"
+          test -f "$RUNNER_TEMP/slang/monoscope.slangp"
+
+      - name: ReShade and vkBasalt pack for all 62 presets
+        run: |
+          python3 tools/transpile_reshade.py --out "$RUNNER_TEMP/reshade" | tee "$RUNNER_TEMP/reshade.log"
+          grep -q 'generated ReShade/gamescope pack: 62 presets' "$RUNNER_TEMP/reshade.log"
+          test "$(find "$RUNNER_TEMP/reshade/Presets" -name '*.ini' | wc -l)" -eq 62
+          test "$(find "$RUNNER_TEMP/reshade/vkBasalt" -name '*.conf' | wc -l)" -eq 62
+          test -f "$RUNNER_TEMP/reshade/Shaders/monoscope.fx"
+
+      - name: Gamescope effects from the ReShade pack
+        run: |
+          python3 tools/generate_gamescope_effects.py \
+            --base "$RUNNER_TEMP/reshade/Shaders/monoscope.fx" \
+            --presets "$RUNNER_TEMP/reshade/Presets" \
+            --out "$RUNNER_TEMP/gamescope" | tee "$RUNNER_TEMP/gamescope.log"
+          grep -q 'generated 62 gamescope effects' "$RUNNER_TEMP/gamescope.log"
+
+      - name: WebGL2 demo page
+        run: |
+          mkdir -p build
+          python3 tools/transpile_webgl.py --out build/monoscope-demo.html
+          test -s build/monoscope-demo.html
+          grep -q 'MONOSCOPE' build/monoscope-demo.html
+
+      # slang/ and reshade/ are generated trees. Regenerating them must not
+      # change a byte, so a stale committed pack fails the build.
+      # metal/ is not compared: its text depends on the spirv-cross version.
+      - name: Committed slang/ and reshade/ match the exporters
+        run: |
+          python3 tools/transpile_slang.py --out "$RUNNER_TEMP/fresh/slang" > /dev/null
+          python3 tools/transpile_reshade.py --out "$RUNNER_TEMP/fresh/reshade" > /dev/null
+          diff -r slang "$RUNNER_TEMP/fresh/slang"
+          # reshade/VKBASALT.md is written by hand and is not exported.
+          diff -r -x VKBASALT.md reshade "$RUNNER_TEMP/fresh/reshade"
+
+  metal:
+    name: Metal matrix (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install glslang and spirv-cross
+        run: |
+          brew install glslang spirv-cross
+          glslangValidator --version | head -n 1
+          spirv-cross --help | head -n 1
+
+      # The script exits 77 when a tool is missing, which fails this step.
+      # It compiles every preset through glslang and spirv-cross (62 presets
+      # x 2 passes) and the numeric runtime variant. It does not run a Metal
+      # host; the Metal pack is not validated on a native Metal device.
+      - name: Metal transpile matrix
+        run: bash tests/test_metal_transpile.sh
+
+  dbus:
+    name: crtctl tests with a session bus (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # test_crtctl and test_monoscope_pty assert on gdbus calls and need a
+      # session bus, so they run under dbus-run-session. They do not pass on
+      # macOS, which is why the metal job does not run them.
+      - name: Install gdbus and dbus
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libglib2.0-bin dbus
+          which gdbus dbus-run-session
+
+      - name: crtctl and panel tests
+        run: dbus-run-session -- python3 -m unittest -v tests.test_crtctl tests.test_monoscope_pty
