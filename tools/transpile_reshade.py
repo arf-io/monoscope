@@ -496,14 +496,14 @@ def vkbasalt_conf(params, values, name):
     lines = [
         "# monoscope vkBasalt config — preset %s (generated)" % name,
         "# Install: ../install-vkbasalt.sh %s   (or replace" % name,
-        "# @GHOSTCRTTY_FX@ with the absolute path to Shaders/monoscope.fx",
+        "# @MONOSCOPE_FX@ with the absolute path to Shaders/monoscope.fx",
         "# and point VKBASALT_CONFIG_FILE at this file).",
         "effects = monoscope",
-        "monoscope = @GHOSTCRTTY_FX@",
+        "monoscope = @MONOSCOPE_FX@",
         # vkBasalt 0.3.2.x asserts on empty include/texture paths even for
         # a self-contained fx — point both at the pack's Shaders dir.
-        "reshadeIncludePath = @GHOSTCRTTY_DIR@",
-        "reshadeTexturePath = @GHOSTCRTTY_DIR@",
+        "reshadeIncludePath = @MONOSCOPE_DIR@",
+        "reshadeTexturePath = @MONOSCOPE_DIR@",
         "enableOnLaunch = True",
     ]
     lines += ["%s = %s" % kv for kv in uniform_assignments(params, values)]
@@ -521,8 +521,8 @@ src="$here/vkBasalt/$preset.conf"
 [ -f "$src" ] || { echo "no such preset conf: $src" >&2; exit 1; }
 dest="${XDG_CONFIG_HOME:-$HOME/.config}/vkBasalt"
 mkdir -p "$dest"
-sed -e "s|@GHOSTCRTTY_FX@|$here/Shaders/monoscope.fx|" \
-    -e "s|@GHOSTCRTTY_DIR@|$here/Shaders|" "$src" \
+sed -e "s|@MONOSCOPE_FX@|$here/Shaders/monoscope.fx|" \
+    -e "s|@MONOSCOPE_DIR@|$here/Shaders|" "$src" \
     > "$dest/vkBasalt.conf"
 echo "installed $preset -> $dest/vkBasalt.conf"
 echo "run your Vulkan app with ENABLE_VKBASALT=1"

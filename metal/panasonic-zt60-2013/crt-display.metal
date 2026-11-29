@@ -157,7 +157,7 @@ struct GhostCrtUniforms
 
 constant spvUnsafeArray<float, 16> _2126 = spvUnsafeArray<float, 16>({ 0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0 });
 
-struct ghostcrtty_crt_display_out
+struct monoscope_crt_display_out
 {
     float4 FragColor [[color(0)]];
 };
@@ -517,9 +517,9 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     fragColor = float4(fast::max(emittedP, float3(0.0)), 1.0);
 }
 
-fragment ghostcrtty_crt_display_out ghostcrtty_crt_display(constant GhostCrtUniforms& gcu [[buffer(0)]], texture2d<float> previousPassTexture [[texture(2)]], sampler previousPassTextureSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
+fragment monoscope_crt_display_out monoscope_crt_display(constant GhostCrtUniforms& gcu [[buffer(0)]], texture2d<float> previousPassTexture [[texture(2)]], sampler previousPassTextureSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
 {
-    ghostcrtty_crt_display_out out = {};
+    monoscope_crt_display_out out = {};
     int g_contentMode = 0;
     float g_seq = 0.0;
     float g_aspect = 1.33000004291534423828125;

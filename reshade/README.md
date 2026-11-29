@@ -1,11 +1,11 @@
-# ghostcrtty ReShade / gamescope pack
+# monoscope ReShade / gamescope pack
 
 This pack is the whole-screen CRT target:
 
 - Windows: install ReShade for the target app and add `reshade/Shaders` to
-  the effect search path, then enable `ghostcrtty.fx`.
+  the effect search path, then enable `monoscope.fx`.
 - Wayland: run a game/app under gamescope with
-  `gamescope --reshade-effect /path/to/ghostcrtty.fx -- <command>`.
+  `gamescope --reshade-effect /path/to/monoscope.fx -- <command>`.
 - Linux Vulkan apps (vkBasalt): `./install-vkbasalt.sh <preset>` writes
   `~/.config/vkBasalt/vkBasalt.conf` for that preset (the per-preset configs
   are in `vkBasalt/`), then run the app with `ENABLE_VKBASALT=1`. The fx is

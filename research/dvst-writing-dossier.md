@@ -1,6 +1,6 @@
 # Tektronix DVST Writing Dynamics — Research Dossier
 
-Research for the ghostcrtty `CRT_DVST` storage-tube shader path. Focus: **how fast does
+Research for the monoscope `CRT_DVST` storage-tube shader path. Focus: **how fast does
 the writing beam scan across the memory tube**, and how the stored image is laid down
 progressively rather than flashed in all at once.
 

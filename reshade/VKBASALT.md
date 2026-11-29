@@ -1,11 +1,12 @@
 # vkBasalt compatibility report
 
 Date: 2026-07-19
+Note: the project was called ghostcrtty when this was written. File and effect names below use the current name, monoscope.
 Host: Arch Linux, RADV NAVI14, vkBasalt 0.3.2.10
 
 ## Result
 
-The current `reshade/Shaders/ghostcrtty.fx` pack is **not vkBasalt-compatible
+The current `reshade/Shaders/monoscope.fx` pack is **not vkBasalt-compatible
 as shipped**.
 
 vkBasalt can load a custom ReShade effect and can preserve internal render
@@ -15,8 +16,8 @@ ReShade compiler:
 - `ReShade.fxh` is not included in this pack.
 - After installing standard ReShade headers and setting
   `reshadeIncludePath = /opt/reshade/shaders`, vkBasalt still rejects:
-  - `fmod(...)` at `ghostcrtty.fx:239`
-  - local variable name `vector` at `ghostcrtty.fx:253`
+  - `fmod(...)` at `monoscope.fx:239`
+  - local variable name `vector` at `monoscope.fx:253`
 
 The stock failure is not a harmless warning. In the headless capture run the
 stock effect presented a black frame.
@@ -48,8 +49,8 @@ vkBasalt does not consume the ReShade preset `.ini` files directly. The tested
 config copied the preset's `Ghost_*` assignments into `vkBasalt.conf`:
 
 ```ini
-effects = ghostcrtty
-ghostcrtty = /path/to/reshade/Shaders/ghostcrtty.fx
+effects = monoscope
+monoscope = /path/to/reshade/Shaders/monoscope.fx
 reshadeTexturePath = /opt/reshade/textures
 reshadeIncludePath = /opt/reshade/shaders
 enableOnLaunch = True
@@ -75,7 +76,7 @@ gamescope --backend headless -W 640 -H 480 -w 640 -h 480 -- \
   env VK_INSTANCE_LAYERS=VK_LAYER_LUNARG_screenshot \
       VK_SCREENSHOT_FRAMES=20,40 \
       VK_SCREENSHOT_FORMAT=UNORM \
-      VK_SCREENSHOT_DIR=/tmp/vkbasalt-ghostcrtty-20260719-225223/gh-control \
+      VK_SCREENSHOT_DIR=/tmp/vkbasalt-monoscope-20260719-225223/gh-control \
       vkcube --wsi xcb --width 640 --height 480 --c 60
 ```
 
@@ -88,7 +89,7 @@ The same wrapper was used for stock and diagnostic vkBasalt runs, with
 Artifacts are in:
 
 ```text
-/tmp/vkbasalt-ghostcrtty-20260719-225223
+/tmp/vkbasalt-monoscope-20260719-225223
 ```
 
 Important files:
@@ -105,14 +106,14 @@ ImageMagick frame statistics:
 | Run | Frame | Mean | Stddev | Min | Max | RMSE vs control |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Headless control | 40 | 0.226199 | 0.089193 | 0 | 0.956863 | - |
-| Stock ghostcrtty | 40 | 0 | 0 | 0 | 0 | 0.243255 |
-| Diagnostic ghostcrtty | 40 | 0.158095 | 0.0852964 | 0 | 0.909804 | 0.0960881 |
+| Stock monoscope | 40 | 0 | 0 | 0 | 0 | 0.243255 |
+| Diagnostic monoscope | 40 | 0.158095 | 0.0852964 | 0 | 0.909804 | 0.0960881 |
 
 The stock vkBasalt log contains:
 
 ```text
-ghostcrtty.fx(239, 11): error X3004: undeclared identifier or no matching intrinsic overload for 'fmod'
-ghostcrtty.fx(253, 8): error X3000: syntax error: unexpected 'vector', expected 'identifier'
+monoscope.fx(239, 11): error X3004: undeclared identifier or no matching intrinsic overload for 'fmod'
+monoscope.fx(253, 8): error X3000: syntax error: unexpected 'vector', expected 'identifier'
 ```
 
 The diagnostic copy made only temporary syntax substitutions:
@@ -166,7 +167,7 @@ created ReshadeEffect
 ```
 
 Conclusion: vkBasalt can express persistent multi-pass render-target feedback
-well enough for ghostcrtty's state-retention model. The blocker is the current
+well enough for monoscope's state-retention model. The blocker is the current
 FX source dialect and packaging, not the feedback concept.
 
 ## Compatibility matrix
@@ -176,7 +177,7 @@ FX source dialect and packaging, not the feedback concept.
 | Vulkan layer loads | Works | `VK_LAYER_VKBASALT_post_processing` registered and loaded with `ENABLE_VKBASALT=1`. |
 | Real Vulkan app capture | Works | `vkcube --wsi xcb` under `gamescope --backend headless`, captured by `VK_LAYER_LUNARG_screenshot`. |
 | Stock pack include closure | Fails | Pack does not include `ReShade.fxh`; `/opt/reshade/shaders` was needed. |
-| Stock `ghostcrtty.fx` compile under vkBasalt | Fails | vkBasalt rejects `fmod` and `vector`; stock capture was black. |
+| Stock `monoscope.fx` compile under vkBasalt | Fails | vkBasalt rejects `fmod` and `vector`; stock capture was black. |
 | Preset `.ini` consumption | Not native | vkBasalt reads `vkBasalt.conf`; preset values must be copied into config or baked into the `.fx`. |
 | Three-pass ReShade technique | Works after syntax adaptation | Diagnostic copy created `UpdateStatePS`, `PresentPS`, `CopyStatePS`. |
 | Internal render targets | Works after syntax adaptation | Diagnostic copy used `Ghost_StateA` and `Ghost_StateB`; feedback proof confirmed retention across frames. |

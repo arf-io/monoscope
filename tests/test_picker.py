@@ -82,7 +82,7 @@ class TestMetaDerivation(unittest.TestCase):
             "price_usd": 25, "resolution": 300},
         "smartdark-creme": {
             "year": None, "type": "Daily drivers",
-            "manufacturer": "ghostcrtty",
+            "manufacturer": "monoscope",
             "price_usd": None, "resolution": 960},
         "rca-ct100-1954": {
             "year": 1954, "type": "Consumer TV", "manufacturer": "RCA",
@@ -144,7 +144,7 @@ class TestMetaDerivation(unittest.TestCase):
         self.assertEqual(m("wells-gardner-k4600-1979"), "Wells-Gardner")
         self.assertEqual(m("tek4010-storage"), "Tektronix")
         self.assertEqual(m("mil-ppi-radar-p7"), "military surplus")
-        self.assertEqual(m("smartdark-creme"), "ghostcrtty")
+        self.assertEqual(m("smartdark-creme"), "monoscope")
         self.assertIsNone(m("totally-custom-preset"))
 
     def test_families_cover_exactly_the_curated_bank(self):

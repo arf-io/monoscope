@@ -97,7 +97,7 @@ struct GhostCrtUniforms
     float crt_pdp_black_floor;
 };
 
-struct ghostcrtty_phosphor_state_out
+struct monoscope_phosphor_state_out
 {
     float4 FragColor [[color(0)]];
 };
@@ -381,9 +381,9 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, constan
     fragColor = float4(newState, dose);
 }
 
-fragment ghostcrtty_phosphor_state_out ghostcrtty_phosphor_state(constant GhostCrtUniforms& gcu [[buffer(0)]], texture2d<float> contentTexture [[texture(0)]], texture2d<float> historyTexture [[texture(1)]], sampler contentTextureSmplr [[sampler(0)]], sampler historyTextureSmplr [[sampler(1)]], float4 gl_FragCoord [[position]])
+fragment monoscope_phosphor_state_out monoscope_phosphor_state(constant GhostCrtUniforms& gcu [[buffer(0)]], texture2d<float> contentTexture [[texture(0)]], texture2d<float> historyTexture [[texture(1)]], sampler contentTextureSmplr [[sampler(0)]], sampler historyTextureSmplr [[sampler(1)]], float4 gl_FragCoord [[position]])
 {
-    ghostcrtty_phosphor_state_out out = {};
+    monoscope_phosphor_state_out out = {};
     float2 _crtFragCoord = float2(gl_FragCoord.x, gcu.iResolution.y - gl_FragCoord.y);
     float2 param_1 = _crtFragCoord;
     float4 param;

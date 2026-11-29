@@ -15,7 +15,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CRT="$(dirname "$HERE")"
-FX="$CRT/reshade/Shaders/ghostcrtty.fx"
+FX="$CRT/reshade/Shaders/monoscope.fx"
 
 for tool in gamescope vkcube; do
     command -v "$tool" >/dev/null || { echo "SKIP: $tool missing"; exit 77; }
@@ -118,8 +118,8 @@ fails=0
 for preset in trinitron-pvm commodore-1702-1983; do
     echo "== preset $preset"
     conf="$WORK/$preset.conf"
-    sed -e "s|@GHOSTCRTTY_FX@|$FX|" \
-        -e "s|@GHOSTCRTTY_DIR@|$CRT/reshade/Shaders|" \
+    sed -e "s|@MONOSCOPE_FX@|$FX|" \
+        -e "s|@MONOSCOPE_DIR@|$CRT/reshade/Shaders|" \
         "$CRT/reshade/vkBasalt/$preset.conf" > "$conf"
     if ! capture "$WORK/$preset" "$conf"; then
         echo "FAIL($preset): no captured frame"; fails=$((fails+1)); continue

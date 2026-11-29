@@ -33,7 +33,7 @@ def read_preset(path: pathlib.Path) -> dict[str, str]:
         if not line or line.startswith(("#", ";")):
             continue
         if line.startswith("[") and line.endswith("]"):
-            in_effect = line == "[ghostcrtty.fx]"
+            in_effect = line == "[monoscope.fx]"
             saw_effect = saw_effect or in_effect
             continue
         if not in_effect or "=" not in line:
@@ -43,7 +43,7 @@ def read_preset(path: pathlib.Path) -> dict[str, str]:
         if key.startswith("Ghost_"):
             values[key] = value.strip()
     if not saw_effect:
-        raise ValueError(f"{path}: missing [ghostcrtty.fx] section")
+        raise ValueError(f"{path}: missing [monoscope.fx] section")
     return values
 
 
@@ -69,13 +69,13 @@ def main(argv: list[str]) -> int:
     ap.add_argument(
         "--base",
         type=pathlib.Path,
-        default=pathlib.Path("crt-sim/reshade/Shaders/ghostcrtty.fx"),
+        default=pathlib.Path("reshade/Shaders/monoscope.fx"),
         help="base generated ReShade effect",
     )
     ap.add_argument(
         "--presets",
         type=pathlib.Path,
-        default=pathlib.Path("crt-sim/reshade/Presets"),
+        default=pathlib.Path("reshade/Presets"),
         help="directory containing generated ReShade preset INI files",
     )
     ap.add_argument(

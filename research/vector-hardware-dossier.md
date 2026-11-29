@@ -1,6 +1,6 @@
 # Vector / XY / Random-Scan / Calligraphic CRT Displays — research dossier
 
-Compiled 2026-07-16/17 for the ghostcrtty vector display class (see ROADMAP /
+Compiled 2026-07-16/17 for the monoscope vector display class (see ROADMAP /
 task: vector CRT class). Confidence legend: **[D]** documented in primary or
 primary-adjacent source · **[d]** derived arithmetic from documented numbers ·
 **[E]** estimate/folklore — treat as tunable free parameter, not ground truth.
@@ -258,7 +258,7 @@ Priority-ordered:
    https://m1el.github.io/woscope-how/index.html; extended with in-segment
    phosphor decay by Tasios,
    http://nicktasios.nl/posts/simulating-an-xy-oscilloscope-on-the-gpu.html).
-   The `1/(2l)` factor **is** the dwell-time law. Since ghostcrtty receives a
+   The `1/(2l)` factor **is** the dwell-time law. Since monoscope receives a
    rasterized image the shader can't integrate a true beam path — workable
    proxies: treat luminance as already-deposited energy, then (i) apply
    intensity-dependent spot growth, (ii) detect stroke terminals /
@@ -273,7 +273,7 @@ Priority-ordered:
    Physically: total on-screen stroke length ∝ frame time; when it exceeds
    1/f_nominal, refresh slips. Bright-pixel count is a valid proxy for
    display-list length → drive global flicker depth (phosphor decays further
-   between refreshes) + slight brightness drop. ghostcrtty's chance to beat
+   between refreshes) + slight brightness drop. monoscope's chance to beat
    MAME.
 4. **Phosphor persistence per preset**: P4 <7% at 33 ms [D] (≈1–3% residual
    per 60 Hz frame [d]); P31 0.01–1 ms (effectively zero inter-frame trail);

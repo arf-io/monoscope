@@ -1,4 +1,4 @@
-# Vector display class for ghostcrtty — rendering design dossier
+# Vector display class for monoscope — rendering design dossier
 
 Compiled 2026-07-16 for the vector CRT class (companion to
 [vector-hardware-dossier.md](vector-hardware-dossier.md)). This is the
@@ -57,7 +57,7 @@ data-pixel protocol changes required.
 - **Nick Tasios, Simulating an XY oscilloscope on the GPU**
   (http://nicktasios.nl/posts/simulating-an-xy-oscilloscope-on-the-gpu.html)
   — same erf beam + phosphor afterglow as a feedback FBO multiplied by
-  exp(−λ·Δt) each frame — literally the architecture ghostcrtty already
+  exp(−λ·Δt) each frame — literally the architecture monoscope already
   has, with a cruder decay law than ours.
 - Shadertoy XY-scope family (XttSzf, ttfyRM), XYScope for Processing
   (https://teddavis.org/xyscope/). All consume waveform/geometry inputs;

@@ -116,7 +116,7 @@ struct GhostCrtUniforms
     float crt_pdp_black_floor;
 };
 
-struct ghostcrtty_crt_display_out
+struct monoscope_crt_display_out
 {
     float4 FragColor [[color(0)]];
 };
@@ -831,9 +831,9 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     fragColor = float4(fast::max(emitted, float3(0.0)), 1.0);
 }
 
-fragment ghostcrtty_crt_display_out ghostcrtty_crt_display(constant GhostCrtUniforms& gcu [[buffer(0)]], texture2d<float> previousPassTexture [[texture(2)]], sampler previousPassTextureSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
+fragment monoscope_crt_display_out monoscope_crt_display(constant GhostCrtUniforms& gcu [[buffer(0)]], texture2d<float> previousPassTexture [[texture(2)]], sampler previousPassTextureSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
 {
-    ghostcrtty_crt_display_out out = {};
+    monoscope_crt_display_out out = {};
     int g_contentMode = 0;
     float g_seq = 0.0;
     float g_aspect = 1.33000004291534423828125;

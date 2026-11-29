@@ -240,7 +240,7 @@ layout(location = 0) in vec2 vTexCoord;
 layout(location = 0) out vec4 FragColor;
 layout(set = 0, binding = 2) uniform sampler2D Source;
 layout(set = 0, binding = 3) uniform sampler2D PhosphorStateFeedback;
-// ---- ghostcrtty slang host compatibility layer ----
+// ---- monoscope slang host compatibility layer ----
 #define HOST_RETROARCH 1
 #define iResolution vec3(params.OutputSize.xy, 1.0)
 // Wall-clock pacing: FrameTimeDelta (microseconds, RetroArch

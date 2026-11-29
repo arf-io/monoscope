@@ -188,9 +188,9 @@ PRESET_MAKERS = {
 
 # The rest, mapped by hand (archetypes, house presets, renamed brands).
 PRESET_MAKER_SPECIAL = {
-    "smartdark-creme": "ghostcrtty", "paperwhite": "ghostcrtty",
-    "terminal-green-p31": "ghostcrtty", "wornout-office": "ghostcrtty",
-    "lowend-igpu": "ghostcrtty",
+    "smartdark-creme": "monoscope", "paperwhite": "monoscope",
+    "terminal-green-p31": "monoscope", "wornout-office": "monoscope",
+    "lowend-igpu": "monoscope",
     "mil-ppi-radar-p7": "military surplus", "radar-p7": "military surplus",
     "bw-tv-p4": "generic", "consumer-slot-tv": "generic",
     "delta-arcade": "generic",

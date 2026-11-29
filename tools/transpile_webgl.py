@@ -128,7 +128,7 @@ def adapt_body(body):
 
 
 def build_docs():
-    intro = """# GHOSTCRTTY — DOCS ON A TUBE
+    intro = """# MONOSCOPE — DOCS ON A TUBE
 
 You are reading the Monoscope documentation THROUGH the simulation it
 documents. A WebGL2 port of the two host renderer shader passes renders this
@@ -519,7 +519,7 @@ function drawDoc() {
   dctx.fillStyle = TH.barText;
   dctx.font = 'bold ' + fontPx + 'px ' + MONO;
   const pct = maxScroll > 0 ? Math.round(100 * scrollY / maxScroll) : 100;
-  const label = ' GHOSTCRTTY DOCS · ' + active.toUpperCase() +
+  const label = ' MONOSCOPE DOCS · ' + active.toUpperCase() +
     (power ? '' : ' · [POWER OFF]');
   const right = 'L' + (first + 1) + '/' + lines.length + ' · ' + pct + '% ';
   dctx.fillText(label, 8, sy + Math.round((LH - fontPx) / 2));
