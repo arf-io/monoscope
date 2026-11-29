@@ -62,4 +62,4 @@ python3 -m unittest tests.test_presets tests.test_monoscope
 
 ## License
 
-The simulation source, presets, tools, and documentation are MIT licensed, as stated in the original project README. See [LICENSE](LICENSE). Referenced hardware specifications and research remain the property of their respective authors and publishers; citations are included in the research notes.
+The simulation source, presets, tools, and documentation are MIT licensed. See [LICENSE](LICENSE). Referenced hardware specifications and research remain the property of their respective authors and publishers; citations are included in the research notes.
