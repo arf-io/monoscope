@@ -68,4 +68,4 @@ Each push to `main` reads the version from `VERSION`. If the tag `v<version>` do
 
 ## License
 
-The simulation source, presets, tools, and documentation are MIT licensed. See [LICENSE](LICENSE). Referenced hardware specifications and research remain the property of their respective authors and publishers; citations are included in the research notes.
+The simulation source, presets, tools, and documentation are MIT licensed. See [LICENSE](LICENSE). Phosphor data derives from published EIA registrations and per-model characteristics from the cited public documentation. Referenced hardware specifications and research remain the property of their respective authors and publishers; citations are included in the research notes.
