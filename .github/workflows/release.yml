@@ -107,6 +107,7 @@ jobs:
           python3 tools/transpile_reshade.py --out build/reshade | tee build/reshade.log
           grep -q 'generated ReShade/gamescope pack: 62 presets' build/reshade.log
           python3 tools/transpile_metal.py --out build/metal --validate --runtime | tee build/metal.log
+          grep -q '124/124 preset passes compiled clean' build/metal.log
           python3 tools/transpile_webgl.py --out build/monoscope-demo.html
 
       - name: Build the packages
