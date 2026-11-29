@@ -1,5 +1,7 @@
 # Monoscope
 
+[![ci](https://github.com/arf-io/monoscope/actions/workflows/ci.yml/badge.svg)](https://github.com/arf-io/monoscope/actions/workflows/ci.yml)
+
 Monoscope is a CRT and phosphor display simulation engine. It models the electrical signal and phosphor persistence in one GLSL pass, then tube geometry, mask, and glass in a second pass. The project includes parameter definitions, tube presets, shader exporters, generated shader packs, tests, and research notes.
 
 ## Install and first run
@@ -59,6 +61,10 @@ python3 -m unittest tests.test_presets tests.test_monoscope
 ```
 
 `test_crtctl.py` and `test_monoscope_pty.py` include Linux D-Bus integration assertions and need Linux, `gdbus`, and a session bus. The graphics runtime scripts also need their documented graphics tools and a compatible display environment. Shader exporters for Slang (62 presets), ReShade (62 presets), Metal (124 passes), and the WebGL2 documentation demo were run successfully during release preparation.
+
+## Releases
+
+Each push to `main` reads the version from `VERSION`. If the tag `v<version>` does not exist yet, the release workflow runs the tests, regenerates the Slang, ReShade, Metal and demo packs from that commit, tags it and publishes a release with the packs, the tools and a source archive, each with a SHA-256 file; raise `VERSION` to cut the next one.
 
 ## License
 
