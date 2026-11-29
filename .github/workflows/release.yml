@@ -1,0 +1,236 @@
+name: release
+
+# Every push to the default branch tags and publishes a release when the tag
+# v<VERSION> (from the VERSION file, the single source of the version) does not
+# exist yet. A manual run does everything except create the tag and the
+# release, and uploads the packages as a workflow artifact instead. The input
+# defaults to a dry run; even with dry_run=false a run from any branch other
+# than the default branch never publishes.
+
+# TEMPORARY: the ci/release-automation push trigger below exists only because
+# GitHub offers workflow_dispatch for a workflow file that is on the default
+# branch. Until this is merged, a push to that branch runs the dry run (it never
+# publishes: publishing requires the default branch). Remove it after review.
+on:
+  push:
+    branches: [main, ci/release-automation]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and upload the packages as an artifact, but create no tag and no release
+        type: boolean
+        default: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version and look for its tag
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          case "$version" in
+            ''|*[!0-9A-Za-z._+-]*) echo "cannot read a version from VERSION" >&2; exit 1 ;;
+          esac
+          tag="v$version"
+          found="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq "[.[] | select(.ref == \"refs/tags/$tag\")] | length")"
+          build=false
+          publish=false
+          if [ "$found" = 0 ]; then
+            build=true
+            if [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ] && { [ "$EVENT_NAME" = push ] || [ "$DRY_RUN" = false ]; }; then
+              publish=true
+            fi
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$DRY_RUN" = true ]; then
+            build=true
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "build=$build"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "version $version, tag $tag, tag exists: $([ "$found" = 0 ] && echo no || echo yes), build $build, publish $publish"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  package:
+    needs: [plan, test]
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install glslang and spirv-cross
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends glslang-tools spirv-cross
+          glslangValidator --version | head -n 1
+
+      # The packs are generated here, from the commit being released, so they
+      # cannot be older than the templates and presets they come from.
+      - name: Generate the shader packs
+        run: |
+          mkdir -p build
+          python3 tools/transpile_slang.py --out build/slang --validate | tee build/slang.log
+          grep -q 'generated 62 presets' build/slang.log
+          grep -q 'validation: ALL PASS' build/slang.log
+          python3 tools/transpile_reshade.py --out build/reshade | tee build/reshade.log
+          grep -q 'generated ReShade/gamescope pack: 62 presets' build/reshade.log
+          python3 tools/transpile_metal.py --out build/metal --validate --runtime | tee build/metal.log
+          python3 tools/transpile_webgl.py --out build/monoscope-demo.html
+
+      - name: Build the packages
+        run: |
+          epoch="$(git log -1 --format=%ct)"
+          mkdir -p dist stage
+          # Reproducible archives: sorted names, fixed owner and time, no gzip header time.
+          pack() { # pack <archive-name> <directory-name>
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
+              -C stage -cf - "$2" | gzip -n -9 > "dist/$1"
+          }
+          add_common() { cp LICENSE VERSION "$1/"; }
+
+          git archive --format=tar --prefix="monoscope-$VERSION/" HEAD | gzip -n -9 > "dist/monoscope-$VERSION-source.tar.gz"
+
+          # Unpack into RetroArch's shaders/shaders_slang/ to get monoscope/monoscope.slangp.
+          cp -R build/slang stage/monoscope
+          add_common stage/monoscope
+          pack "monoscope-slang-$VERSION.tar.gz" monoscope
+
+          cp -R build/reshade "stage/monoscope-reshade-$VERSION"
+          add_common "stage/monoscope-reshade-$VERSION"
+          pack "monoscope-reshade-$VERSION.tar.gz" "monoscope-reshade-$VERSION"
+
+          cp -R build/metal "stage/monoscope-metal-$VERSION"
+          add_common "stage/monoscope-metal-$VERSION"
+          pack "monoscope-metal-$VERSION.tar.gz" "monoscope-metal-$VERSION"
+
+          # crtctl reads crt/params.json, crt/presets/ and crt/templates/ from its config directory.
+          t="stage/monoscope-tools-$VERSION"
+          mkdir -p "$t/crt"
+          cp -R tools "$t/tools"
+          cp -R params.json presets templates "$t/crt/"
+          cp README.md DESIGN.md "$t/"
+          add_common "$t"
+          pack "monoscope-tools-$VERSION.tar.gz" "monoscope-tools-$VERSION"
+
+          cp build/monoscope-demo.html "dist/monoscope-demo-$VERSION.html"
+
+      - name: Check the packs
+        run: |
+          tar -tzf "dist/monoscope-slang-$VERSION.tar.gz" | grep -qx 'monoscope/monoscope.slangp'
+          test "$(tar -tzf "dist/monoscope-slang-$VERSION.tar.gz" | grep -c '/generated/.*\.slang$')" -ge 124
+          tar -tzf "dist/monoscope-reshade-$VERSION.tar.gz" | grep -q "/Shaders/monoscope.fx"
+          for f in dist/*.tar.gz; do
+            if tar -tzf "$f" | grep -qi ghostcrtty; then
+              echo "old name in a file name inside $f" >&2; exit 1
+            fi
+          done
+          for f in slang reshade metal tools; do
+            tar -xzOf "dist/monoscope-$f-$VERSION.tar.gz" --wildcards '*/VERSION' | grep -qx "$VERSION"
+          done
+          grep -q 'MONOSCOPE' "dist/monoscope-demo-$VERSION.html"
+
+      - name: Write checksums and release notes
+        run: |
+          cd dist
+          for f in monoscope-*; do
+            case "$f" in *.sha256) continue ;; esac
+            sha256sum "$f" > "$f.sha256"
+          done
+          cd ..
+          previous="$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)"
+          {
+            echo "CRT and phosphor display simulation: two GLSL passes, 62 tube presets, and exporters for Slang (RetroArch), ReShade and vkBasalt, Metal and a WebGL2 demo page."
+            echo
+            echo "- monoscope-$VERSION-source.tar.gz: the repository at this commit."
+            echo "- monoscope-slang-$VERSION.tar.gz: unpack into RetroArch's shaders/shaders_slang/ and load monoscope/monoscope.slangp. All 62 presets passed glslangValidator in CI; the pack was not loaded in RetroArch."
+            echo "- monoscope-reshade-$VERSION.tar.gz: ReShade effect, presets and vkBasalt configs."
+            echo "- monoscope-metal-$VERSION.tar.gz: Metal source for 124 preset passes plus the runtime variant. CI compiled it through glslang and spirv-cross; it has not been run in a native Metal host."
+            echo "- monoscope-demo-$VERSION.html: self-contained WebGL2 demo page."
+            echo "- monoscope-tools-$VERSION.tar.gz: crtctl and its terminal panel, with the data directory crtctl expects in crt/. crtctl drives a modified Ghostty build that is not part of this release."
+            echo
+            echo "Each file has a matching .sha256. The packs are regenerated from the tagged commit."
+            echo
+            if [ -n "$previous" ]; then
+              echo "Changes since $previous:"
+              git log --no-merges --format='- %s' "$previous..HEAD"
+            else
+              echo "Changes:"
+              git log --no-merges --format='- %s' HEAD
+            fi
+          } > dist/NOTES.md
+          cat dist/NOTES.md
+          ls -l dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, package]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+
+      - name: Verify checksums
+        run: |
+          cd dist
+          sha256sum -c ./*.sha256
+
+      # gh creates the tag on the pushed commit through the API.
+      - name: Create the tag and the release
+        run: |
+          cd dist
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "monoscope $VERSION" \
+            --notes-file NOTES.md \
+            ./monoscope-*
