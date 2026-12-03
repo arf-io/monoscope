@@ -507,7 +507,7 @@ struct PowerEnv {
     float vSpan;      // raster height
     float light;      // beam or panel light available, 0..1
     float focusMul;   // spot-size multiplier
-    float thermal;    // slow brightness drift of a warming cathode
+    float thermal;    // slow brightness gain of a warming cathode
     float roll;       // vertical sync phase during pull-in
     float skew;       // line sync settling
     float degauss;    // built-in degauss coil
@@ -528,13 +528,14 @@ PowerEnv powerEnvelope(float warm, float powerState) {
     e.lit = on ? p7.a : 0.0;
     e.offSpan = on ? 1.0 : p7.a;
     e.load = on ? p6.b : 1.0;
-    // Measured: sets settle over about 40 minutes, here scaled. A plasma
-    // panel has no cathode and starts where a tube ends up.
-    float tSettle = max(warm / max(300.15 * CRT_WARMUP_TIME_SCALE, 1.0), 0.0);
+    // A cathode goes on gaining emission after the picture is up: 25% over
+    // about five minutes at WARMUP RATE 1.0. A plasma panel has none.
 #if CRT_PDP
-    tSettle = max(tSettle, 0.71);
+    e.thermal = 1.0;
+#else
+    e.thermal = 1.0 - 0.25 * exp(-3.0 * warm
+                              / max(300.0 * CRT_WARMUP_TIME_SCALE, 1.0));
 #endif
-    e.thermal = 1.0 - 0.25 * exp(-tSettle * 3.0);
     return e;
 }
 

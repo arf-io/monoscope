@@ -219,6 +219,20 @@ float hash12(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
+// Clocks are kept in half-float pixels, which hold about three significant
+// figures. A frame is soon shorter than the smallest step, and a plain add
+// then stops the clock: at 32 s on a 60 Hz panel, at 8 s on a 240 Hz one.
+// So move by whole steps, taking or skipping one so that the average rate is
+// right whatever the refresh rate. Every pixel makes the same choice.
+float advanceClock(float t, float dt) {
+    float sum = clamp(t + dt, 0.0, 4000.0);
+    float q = exp2(floor(log2(max(sum, 1e-4))) - 10.0);
+    float steps = floor(sum / q + fract(float(iFrame & 4095) * 0.61803399));
+    // A quarter step over, so a GPU that truncates and one that rounds to
+    // nearest both store the step meant.
+    return (steps + 0.25) * q;
+}
+
 // Exact piecewise-exponential decay over dt: constant tau_hi above the
 // knee, tau_lo below. Solves for the knee crossing inside the frame so
 // long frames (or long taus) integrate correctly instead of aliasing.
@@ -436,17 +450,6 @@ float tubeWear() {
 float setHash(float salt) {
     return hash12(vec2(CRT_H_BANDWIDTH * 0.137 + CRT_CURVE_RADIUS * 3.1,
                        CRT_GLASS_TINT * 57.0 + salt));
-}
-
-// The sequence clock lives in a half float: past 32 s at 120 Hz one frame is
-// less than half a step and a plain add stalls. Round up or down at random,
-// the same way in every pixel, so the clock keeps the right average rate.
-float advanceClock(float t, float dt) {
-    float sum = t + dt;
-    if (sum < 8.0) return sum;
-    float q = exp2(floor(log2(sum)) - 10.0);
-    return min(floor(sum / q + hash12(vec2(fract(iTime) * 971.0, 3.7))) * q,
-               1000.0);
 }
 
 struct PowerOn {
@@ -731,7 +734,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float powerState = histP0.a;
     float warmClock = histP1.r;
     float aplIIR = histP1.g;
-    float degaussClock = histP1.b + dt;
+    float degaussClock = advanceClock(histP1.b, dt);
 
     bool powerOn = CRT_POWER_ON != 0;
 
@@ -781,9 +784,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     }
 
     // Cathode thermal state: heats while powered, cools ~3x faster off.
-    warmClock = powerOn
-        ? min(warmClock + dt, 3600.0)
-        : max(warmClock - 3.0 * dt, 0.0);
+    warmClock = advanceClock(warmClock, powerOn ? dt : -3.0 * dt);
 
     // APL integrator (ABL sense line, tau ~120 ms). In vector mode the same
     // sense line measures STROKE DENSITY instead of picture level (average
@@ -800,7 +801,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 #if CRT_DVST
     // ---------------- DVST erase state machine (data pixel P2) --------
     vec4 histP2 = texture(iChannel1, vec2(2.5, 0.5) / res);
-    float eraseClock = histP2.r + dt;
+    float eraseClock = advanceClock(histP2.r, dt);
     float storedEraseNonce = histP2.g;
     float mismatchIIR = histP2.b;
     if (!initialized) {
@@ -851,7 +852,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     } else if (eraseClock < DVST_ERASE_LOCK_T) {
         writeClock = 0.0;                      // flash + collapse + lockout
     } else {
-        writeClock += dt;
+        writeClock = advanceClock(writeClock, dt);
     }
 
     // Total sweep duration stretches with how full the page is, and the

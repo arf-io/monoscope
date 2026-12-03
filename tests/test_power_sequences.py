@@ -141,6 +141,22 @@ class PowerSequences(unittest.TestCase):
             self.assertAlmostEqual(a["mean"], b["mean"], delta=4)
             self.assertAlmostEqual(lit_rows(a), lit_rows(b), delta=0.06)
 
+    def test_warm_up_takes_the_same_time_at_any_refresh_rate(self):
+        # The clocks live in half floats and used to stop after 32, 16 and 8 s.
+        for preset, warm, times in (("ibm5151-green", 1.0, [10, 40, 120]),
+                                    ("bw-tv-p4", 1.0, [24, 40, 120]),
+                                    ("ibm5151-green", 0.15, [1.5, 10, 40])):
+            runs = [ph.render(CRT, preset, times[-1], times, content="white",
+                              overrides={"warmup_time_scale": warm,
+                                         "interlace": False, "noise": 0.0,
+                                         "hum_amp": 0.0, "flicker": 0.0},
+                              size=(96, 72), dt=1 / hz)
+                    for hz in (60, 120, 240)]
+            for at in zip(*runs):
+                means = [f["mean"] for f in at]
+                self.assertLess(max(means) - min(means), 5.0,
+                                "%s at %s s: %s" % (preset, at[0]["t"], means))
+
     def test_sets_look_different_from_each_other(self):
         shapes = {}
         for p in ("zenith-porthole-1949", "hitachi-19in-1980",
