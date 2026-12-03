@@ -1,6 +1,6 @@
-From f7e16ee586b147b8b47a3ad2d9080925cfb22e4e Mon Sep 17 00:00:00 2001
+From 161bdfb22e72eb36c22d5093dc2087c7668b66f3 Mon Sep 17 00:00:00 2001
 From: damienheiser <dc@arf.io>
-Date: Thu, 3 Dec 2026 07:04:35 -0800
+Date: Thu, 3 Dec 2026 08:12:06 -0800
 Subject: [PATCH] renderer: feedback history textures and pointer warp for
  custom shaders
 
@@ -10,7 +10,7 @@ Subject: [PATCH] renderer: feedback history textures and pointer warp for
  src/config/Config.zig                         |  24 +
  src/renderer/Metal.zig                        |  29 ++
  src/renderer/OpenGL.zig                       |  19 +
- src/renderer/crt_geometry.zig                 | 450 ++++++++++++++++++
+ src/renderer/crt_geometry.zig                 | 453 ++++++++++++++++++
  src/renderer/generic.zig                      | 394 ++++++++++++---
  src/renderer/metal/post_pipeline_format.zig   |  36 ++
  src/renderer/metal/shaders.zig                |  33 +-
@@ -18,7 +18,7 @@ Subject: [PATCH] renderer: feedback history textures and pointer warp for
  src/renderer/shaders/shadertoy_present.glsl   |  11 +
  .../shaders/test_shadertoy_feedback.glsl      |  11 +
  src/renderer/shadertoy.zig                    |  80 +++-
- 13 files changed, 1056 insertions(+), 66 deletions(-)
+ 13 files changed, 1059 insertions(+), 66 deletions(-)
  create mode 100644 src/renderer/crt_geometry.zig
  create mode 100644 src/renderer/metal/post_pipeline_format.zig
  create mode 100644 src/renderer/shaders/shadertoy_present.glsl
@@ -213,10 +213,10 @@ index 4b01da0c5..9651fb0ae 100644
      _ = self;
 diff --git a/src/renderer/crt_geometry.zig b/src/renderer/crt_geometry.zig
 new file mode 100644
-index 000000000..1db7bea48
+index 000000000..11ebe6b83
 --- /dev/null
 +++ b/src/renderer/crt_geometry.zig
-@@ -0,0 +1,450 @@
+@@ -0,0 +1,453 @@
 +//! Pointer warping for the CRT display shader.
 +//!
 +//! The CRT simulation is a post-process: it resamples the terminal image
@@ -426,8 +426,10 @@ index 000000000..1db7bea48
 +            const rs = @sin(self.rotation);
 +            const px = p[0];
 +            const py = p[1];
-+            p[0] = rc * px - rs * py;
-+            p[1] = rs * px + rc * py;
++            // GLSL fills a mat2 column by column, so the shader's
++            // `mat2(rc, -rs, rs, rc) * p` is this, not its transpose.
++            p[0] = rc * px + rs * py;
++            p[1] = rc * py - rs * px;
 +        }
 +
 +        // Parallelogram + trapezoid (yoke asymmetry).
@@ -628,7 +630,8 @@ index 000000000..1db7bea48
 +    // it in place, so the y term reads an already-rotated x and comes out
 +    // scaled by an extra cos(theta). Rotating a point on the +x axis is the
 +    // cheapest case that exposes it -- the answer is exactly
-+    // (cos t, sin t) * r, with no cross-contamination.
++    // (cos t, -sin t) * r, with no cross-contamination. The sign matches the
++    // shader, whose mat2 is column-major.
 +    const t: f64 = 0.05;
 +    const r: f64 = 0.2;
 +    const g: Geometry = .{ .rotation = t };
@@ -639,7 +642,7 @@ index 000000000..1db7bea48
 +    const y = (uv[1] - 0.5) * 2.0;
 +
 +    try std.testing.expectApproxEqAbs(@cos(t) * r, x, 1e-12);
-+    try std.testing.expectApproxEqAbs(@sin(t) * r, y, 1e-12);
++    try std.testing.expectApproxEqAbs(-@sin(t) * r, y, 1e-12);
 +}
 +
 +test "rotation preserves length" {

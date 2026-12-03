@@ -43,7 +43,10 @@ Add this to `~/.config/ghostty/config`. The order matters.
 custom-shader = shaders/phosphor-state.glsl
 custom-shader = shaders/crt-display.glsl
 custom-shader-animation = always
+alpha-blending = linear-corrected
 ```
+
+Keep the last line on macOS. Ghostty's default there gives shaders gamma-encoded colour, which makes the picture about four times too dark and hides the trails.
 
 `python3 tools/crtctl presets` lists the other tubes. `python3 tools/crtctl` opens the control panel.
 
