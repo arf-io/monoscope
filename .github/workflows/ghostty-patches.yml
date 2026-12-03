@@ -1,0 +1,55 @@
+name: ghostty patches
+
+on:
+  push:
+    paths: &paths
+      - 'ghostty/**'
+      - '.github/workflows/ghostty-patches.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.patch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - patch: ghostty-1.3.1.patch
+            ref: v1.3.1
+            zig: 0.15.2
+            filters: shadertoy crt_geometry
+          - patch: ghostty-main.patch
+            ref: 5207048aea7d069085138ae3c756ea221d2f99cf
+            zig: 0.17.0
+            filters: shadertoy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: monoscope
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ghostty-org/ghostty
+          ref: ${{ matrix.ref }}
+          path: ghostty
+          persist-credentials: false
+
+      - name: Apply the patch
+        run: git -C ghostty apply "$PWD/monoscope/ghostty/${{ matrix.patch }}"
+
+      - name: Install Zig
+        run: curl -fsSL "https://ziglang.org/download/${{ matrix.zig }}/zig-x86_64-linux-${{ matrix.zig }}.tar.xz" | tar xJ
+
+      - name: Build and test
+        working-directory: ghostty
+        run: |
+          for f in ${{ matrix.filters }}; do
+            ../zig-x86_64-linux-${{ matrix.zig }}/zig build test -Dapp-runtime=none -Dtest-filter="$f" --summary all
+          done
