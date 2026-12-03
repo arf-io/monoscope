@@ -22,7 +22,7 @@ terminal frame (sRGB8, premult alpha)
            │  iChannel0
            ▼
 ┌──────────────────────┐
-│ PASS 2 crt-display    │   deflection geometry, power choreography,
+│ PASS 2 crt-display    │   deflection geometry, warm-up size,      
 │  (the optics)         │   sync errors, scanlines, mask, damper wires,
 └──────────┬───────────┘   halation, hum, degauss, glass, burn-in show
            │
@@ -54,6 +54,9 @@ terminal frame (sRGB8, premult alpha)
 | (1,0) | warm clock (cathode thermal, s) | APL (IIR, τ=120 ms) | degauss clock | initialized flag |
 | (2,0) *(DVST)* | erase clock (s since last erase) | stored erase nonce | stored↔live mismatch (IIR) | live ink coverage (256-probe fraction) |
 | (5,0) *(DVST)* | write clock (s since the draw pass began) | — | — | — |
+| (6,0) | raster width | raster height | beam or panel light | spot size multiplier |
+| (7,0) | vertical sync phase | line sync skew | built-in degauss | s since first light; raster height left once off |
+| (8,0) | red gun emission | green gun emission | blue gun emission | warm-up the cathode has banked (s) |
 
 DVST P2.a (ink coverage) and P5.r (write clock) together drive the
 progressive writing-beam sweep: `T_draw = (BASE + FULL·coverage)/write_rate`,
@@ -84,9 +87,10 @@ US6037716, AFC US3322894).
 | Deconvergence | Per-channel weight-shifted taps, ~1.5× worse in corners | 0.2–2 px typical |
 | Masks | Grille (continuous stripes + damper wires at 1/3 & 2/3), slot (interleaved RGB phosphor strips behind vertically staggered apertures and bridge bars), delta (hex-packed triads); fractional pitch sampled at output-pixel centers; zfast luminance-fade + gain compensation is keyed to unanimated phosphor drive so startup cannot fade the fixed mask in or out | US3988777 describes each RGB strip set and vertically rowed slots separated by bridges; US3900757 claims adjacent aperture rows staggered by about half a period; mono phosphor ⇒ **no mask**, enforced at compile time and by preset test |
 | Geometry | Quadratic warp: cylindrical (Trinitron, H-only) or spherical; radius in screen-heights (2–2.5 vintage, 3–5 FST) | pincushion/trapezoid/parallelogram/rotation pots |
-| Power on (tube60s) | heater delay → undeflected dot → H opens (bright line) → V unfolds with sync roll-in and skew settle | dot only on scan-independent-HV designs — solid-state sets by construction cannot show it |
-| Power on (ss80s) | degauss thunk (PTC decay τ≈0.45 s) + cathode fade-in + oversized raster settling | first light 5–20 s (scaled) |
-| Power off | V collapse → bright line (energy concentration, phosphor-saturation capped) → dot → charge-bleed fade; modern era: spot killer = clean 120 ms fade | repairfaq tvcbspo |
+| Power on, raster | Cathode emission scales the beam drive per gun; pass 2 applies raster size, focus and sync. Valve sets start narrow, soft and dim because line drive and EHT both lag; solid-state sets fade up in place; late grille sets appear quickly and balanced | first light 12 to 24 s (valve), 7 to 12 s (solid state), 3 to 7 s (late), all scaled; flyback EHT cannot exist before line scan, so no dot or line appears at switch-on |
+| Degauss | Built-in coil on colour tubes after 1964, thermistor decay; the panel button fires it on any set | mostly unseen at a cold start because the tube is still dark |
+| Power off, raster | Pass 1 writes the collapsing raster into the phosphor in face position, energy conserved and saturated, so line, dot and old picture fade with the tube's own persistence. Valve: frame scan, then line scan, then a dot fed by the EHT charge. Solid-state colour: beam driven on, flash, line. Late: guns blanked, or a raster that shrinks for about 0.12 s. Colour tubes keep three faint cathode images | Mullard 1963; US5184225; repairfaq |
+| Power on and off, other displays | XY: strokes fade up in place and the spot killer blanks them. Storage tube: fully written at switch-on, then erased; image lost when off. Plasma: no cathode, no collapse | Wells-Gardner and Tektronix 4010 manuals |
 | V-hold | Roll at beat frequency with AFC hesitation, VBI bar (7.5%) rides the seam, locks within ~±0.15 Hz | roll down = oscillator fast |
 | H-hold | Per-line shear → venetian-blind diagonal tear + wrapping sync bar | AFC capture ±500 Hz |
 | Hum bar | Dark band drifting up, period ≈8 s (59.94 vs 60 Hz beat) | 2–15% amplitude |
@@ -95,7 +99,7 @@ US6037716, AFC US3322894).
 | Halation/diffusion | Wide desaturated ring + tight colored glow; golden-angle taps distributed by a smooth, time-invariant spatial field (sparse kernel integrates without inventing temporal glass shimmer) | faceplate internal reflection |
 | White point | D65 identity (sRGB *is* codified P22) ↔ D93 Japanese consumer cold white | Trinitrons shipped cold |
 | Glass | Fixed faceplate transmission from frame zero (0.27 dark / 0.42 std mono / ~0.65 color); power/degauss animate only the beam behind it; contrast improves quadratically | emitted crosses once, ambient twice; cold/off frames still traverse faceplate, bezel, and ambient optics |
-| Vector / XY | Random-scan class: beam mask from content (Sobel edge = outline, luma threshold = stroke) replaces the raster; pass-2 Gaussian core + wide golden-angle halo + endpoint/corner dwell dots; stroke-density feeds the APL slot → refresh-droop flicker; scanlines/interlace/sync/hum/retrace disabled, warp/glass/burn-in/collapse-to-dot kept; colour vector keeps shadow mask + deconvergence on the strokes | P4 white (Asteroids/Vectrex — *not* green), P31 scope, P22 shadow-mask colour (Tempest/Star Wars); woscope Gaussian beam profile; MAME vector bloom ≫ raster; DVG 16 intensity levels + dwell dots; slew-limited corners |
+| Vector / XY | Random-scan class: beam mask from content (Sobel edge = outline, luma threshold = stroke) replaces the raster; pass-2 Gaussian core + wide golden-angle halo + endpoint/corner dwell dots; stroke-density feeds the APL slot → refresh-droop flicker; scanlines/interlace/sync/hum/retrace disabled, warp/glass/burn-in kept; colour vector keeps shadow mask + deconvergence on the strokes | P4 white (Asteroids/Vectrex — *not* green), P31 scope, P22 shadow-mask colour (Tempest/Star Wars); woscope Gaussian beam profile; MAME vector bloom ≫ raster; DVG 16 intensity levels + dwell dots; slew-limited corners |
 | DVST storage | Bistable P1-green willemite (Zn₂SiO₄:Mn, ~525 nm) storage mesh; written strokes latch forever at a fixed stored level, no decay; erase = full-screen green flash + collapse + lockout. **Progressive write**: the beam is a random-access vector store drawing point-to-point over time, so the page is laid down top-to-bottom (with a slight L→R tilt) behind an advancing front; `T_draw = (0.18 s + 2.30 s·page_fullness)/write_rate` (fullness = measured ink fraction / 0.09 full-page reference, clamped), i.e. a full page draws slower than a sparse one; freshly written strokes flash bright-white-green at the front and settle to stored (τ 180 ms) — the visible writing spot. Once the initial page finishes, latch is immediate (typing draws where you type). | Stored writing speed **1500–4000 vector-in/s** (Tek rating — *cm/ms*, not the cm/µs of variable-persistence scope tubes); dense full page **~1.8–5 s** ("several seconds for complex pictures"); erase pulse ~0.5 s real / lockout ~1 s (sim 0.75 s in-range). See research/dvst-writing-dossier.md |
 
 ## Honest approximations (the not-real list)
@@ -112,6 +116,11 @@ US6037716, AFC US3322894).
 - **P7 yellow persistence** is perceptually compressed (τ 8 s vs real
   minutes) to stay useful on a terminal; scales with `persistence`.
 - **Warmup times** default to 0.15× real (knob goes to 1.0 = real).
+- **Power sequences** infer the age of a set from its faceplate radius and the
+  quality of its EHT regulation from `hv_breathing`. Storage tubes have PAGE
+  pressed for them after warm-up. The plasma switch-on delay, the fade of a
+  storage tube and the cathode cooling time are estimates. Sources and the full
+  list are in research/power-sequences-dossier.md.
 - **The tube is opaque** (alpha 1.0): `background-opacity` translucency
   is surrendered while the simulation is active — a CRT is not
   see-through. Disable custom shaders to get translucency back.
@@ -181,6 +190,7 @@ US6037716, AFC US3322894).
 crt/
 ├── DESIGN.md            this document
 ├── params.json          single source of truth for all parameters
+├── research/            dossiers behind the models
 ├── templates/           physics (do not edit generated shaders)
 │   ├── phosphor-state.glsl.tmpl
 │   └── crt-display.glsl.tmpl
@@ -190,13 +200,14 @@ crt/
 ├── tests/
 │   ├── test_presets.py        preset ↔ params.json validation
 │   ├── test_crtctl.py         control tool unit tests
+│   ├── test_power_sequences.py  renders switch-on and switch-off in headless Chrome
 │   ├── test_monoscope.py      panel: headless (views as total frames, update logic)
 │   ├── test_monoscope_pty.py  panel: real-pty proofs (hygiene, reload, bank)
 │   ├── test_shader_compile.sh glslang+spirv-cross matrix (52 variants)
 │   ├── feedback_proof.glsl    fork feedback proof shader
 │   ├── test_feedback_runtime.sh   headless proof: iChannel1 persists
 │   └── test_stack_runtime.sh      headless proof: full stack + tube-era
-│                                  power-on choreography (burst-sampled)
+│                                  warm-up (burst-sampled)
 └── state.json           current knob state (generated; gitignored)
 ```
 

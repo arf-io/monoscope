@@ -858,8 +858,8 @@
       "group": "artifacts",
       "label": "ERA",
       "knob": "selector",
-      "desc": "Power-sequence personality. tube60s: heater warmup, dot -> bright line -> raster unfold with sync roll-in (scan-independent HV); ss80s: degauss thunk, HV+raster together, fade-in from cathode warmup, bloom settle; modern90s: quick clean start, spot killer on power-off (no dot).",
-      "help": "The power-supply architecture, i.e. the personality of power-on/off. tube60s: heaters warm slowly, HV exists before vertical deflection — undeflected DOT, then a bright LINE opening into the raster with sync rolling in. ss80s: flyback-derived HV (raster or nothing), degauss THUNK, slow cathode fade-in, oversized raster settling. modern90s: regulated, quick clean start, and a SPOT KILLER that skips the dot/line show at power-off (turn it off with a 60s/80s era to get the full collapse)."
+      "desc": "Power supply generation, which sets how the display switches on and off. tube60s: valve heaters and a late EHT rectifier, a narrow dim picture that fills out, then a line and a lingering dot at switch-off. ss80s: the picture fades up in place; colour sets flash and close to a line. modern90s: quick start, guns blanked at switch-off.",
+      "help": "The generation of the power supply. tube60s: valves heat slowly, the first picture is dim, soft and narrow and fills out, and switching off leaves a bright dot. ss80s: scan and EHT are up before the cathode, so the picture fades up at full size; at switch-off a colour set drives the tube on to empty the EHT and the picture flashes and closes to a line. modern90s: quick start, and the guns are cut at switch-off. Colour, regulation, age of the tube, wear and phosphor all change the details, and vector, storage and plasma displays ignore most of it. See research/power-sequences-dossier.md."
     },
     "warmup_time_scale": {
       "define": "CRT_WARMUP_TIME_SCALE",
@@ -871,16 +871,16 @@
       "group": "artifacts",
       "label": "WARMUP RATE",
       "knob": "rotary",
-      "desc": "Time compression of thermal effects. 1.0 = real physics (8-15s to first light, 30-60s focus/brightness settle, ~40min luminance drift); default 0.15 keeps the sequence perceptible but usable.",
-      "help": "Time compression for thermal effects. 1.0 = literal physics: 8-15s to first light, 30-60s to focus/brightness stability, ~40min luminance drift. Default 0.15 keeps the theater but respects your patience. Affects the power-on sequence pacing and long-term settle, not the electromagnetic collapse speeds (those were always fast).",
+      "desc": "Time compression of thermal effects. 1.0 = real time (3 to 24 s to first light depending on the set, then up to 40 min of luminance drift); default 0.15 keeps the sequence visible but short.",
+      "help": "Time compression for thermal effects. 1.0 is real time: 3 to 24 s to first light depending on the set, longer to settle, and about 40 min of luminance drift. Default 0.15 keeps the sequence short. It also scales how fast a cathode cools after switch-off. The collapse of the picture always runs in real time.",
       "hard_min": 0.01,
-      "hard_why": "divides the post-unfold focus settle ((seq - tUnfold)/(25*ws*6.67)) and spaces the warm-up smoothstep edges (tFade = tLight + 23.3*ws): at 0 both collapse to 0/0 (NaN brightness/focus frames) and a negative value runs the envelope backwards; the floor sits one step above zero",
-      "range_note": "above 1.0 the sequence runs slower than real time (first light at 8*ws s on the 60s era); below 0.02 it becomes near-instant",
+      "hard_why": "divides the warm-up, cathode cooling and degauss times; at 0 they collapse to 0/0 and a negative value runs the sequence backwards; the floor sits one step above zero",
+      "range_note": "above 1.0 the sequence runs slower than real time; below 0.02 it becomes near-instant",
       "bounded_by": [
         {
-          "param": "era",
-          "when": "era = modern90s",
-          "effect": "the quick regulated start ignores WARMUP RATE; only the long thermal settle uses it"
+          "param": "power_on",
+          "when": "power switched off",
+          "effect": "the collapse runs in real time; WARMUP RATE only scales how fast the cathode cools"
         }
       ]
     },

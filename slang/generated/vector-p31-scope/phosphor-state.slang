@@ -282,9 +282,13 @@ vec4 crtTexA(sampler2D t, vec2 uv) {
 //           For monochrome phosphors: R = primary-layer excitation,
 //           G = P7 slow (photon-pumped) layer excitation, B = unused.
 //     A   = accumulated burn-in dose (Coulomb aging), 0..1
-//   Data pixels (fragCoord.y < 1, x < 4) — the shader's state machine:
+//   Data pixels (fragCoord.y < 1, x < 9) — the shader's state machine:
 //     P0 = (seq_clock, stored_power_nonce, stored_degauss_nonce, power_state)
 //     P1 = (warm_clock, apl_iir, degauss_clock, initialized_flag)
+//     P6 = (raster_width, raster_height, light, focus)
+//     P7 = (sync_roll, sync_skew, auto_degauss, seconds_since_first_light),
+//          the last one being the raster height left once the set is off
+//     P8 = (red, green, blue gun emission, banked_warm_up_seconds)
 //
 // Physics sources (see crt/DESIGN.md for full citations):
 //   - Decay model: sulfide phosphors show a fast near-exponential drop
@@ -645,6 +649,337 @@ float measureVectorDensity() {
 }
 #endif // CRT_VECTOR_MODE
 
+// ---------------------------------------------------------------------------
+// Power sequences
+// ---------------------------------------------------------------------------
+// What a set does at the switch follows from how it was built, so the
+// sequence is derived from the properties a preset already has:
+//
+//   display technology  raster tube, XY tube, instrument tube, storage tube
+//                       or plasma panel (phosphor, vector_mode, geom_mode)
+//   era                 valves, early solid state, or late regulated sets
+//   curve_radius        rounder glass means an older tube and an older set
+//   hv_breathing        how tightly the EHT is regulated
+//   mask_type           gun layout, and the bias loop of late grille tubes
+//   burnin_vintage      a worn cathode lights late and unevenly
+//   phosphor            everything left glowing decays at its own rate
+//   warmup_time_scale   compresses heating and cooling, never the collapse
+//
+// Switching on is cathode and EHT warm-up: emission scales the beam drive
+// here, and the geometry half goes to pass 2 through data pixels P6 and P7.
+// Switching off writes the collapsing raster into the phosphor in
+// screen position, so the line, the dot and the picture left behind all fade
+// with the real persistence of the tube. Sources and the facts each branch
+// rests on: research/power-sequences-dossier.md.
+#define PWR_RASTER 0
+#define PWR_XY 1
+#define PWR_INSTRUMENT 2
+#define PWR_STORAGE 3
+#define PWR_PLASMA 4
+#if CRT_PDP
+  #define PWR_TECH PWR_PLASMA
+#elif CRT_DVST
+  #define PWR_TECH PWR_STORAGE
+#elif CRT_VECTOR_MODE != 0
+  #define PWR_TECH PWR_XY
+#elif CRT_MONO && (CRT_GEOM_MODE == 0 || CRT_P7_CASCADE)
+  #define PWR_TECH PWR_INSTRUMENT
+#else
+  #define PWR_TECH PWR_RASTER
+#endif
+
+// 0 for late flat-ish glass, 1 for the round-faced tubes of about 1950.
+float tubeAge() {
+    return 1.0 - smoothstep(1.5, 2.6, CRT_CURVE_RADIUS);
+}
+
+// Cathode wear, 0 new to 1 tired.
+float tubeWear() {
+    return clamp(CRT_BURNIN_VINTAGE, 0.0, 1.0);
+}
+
+// A value fixed for this model of set, so its guns always warm in the same
+// order. Two presets get different values; two runs of one preset do not.
+float setHash(float salt) {
+    return hash12(vec2(CRT_H_BANDWIDTH * 0.137 + CRT_CURVE_RADIUS * 3.1,
+                       CRT_GLASS_TINT * 57.0 + salt));
+}
+
+// The sequence clock lives in a half float: past 32 s at 120 Hz one frame is
+// less than half a step and a plain add stalls. Round up or down at random,
+// the same way in every pixel, so the clock keeps the right average rate.
+float advanceClock(float t, float dt) {
+    float sum = t + dt;
+    if (sum < 8.0) return sum;
+    float q = exp2(floor(log2(sum)) - 10.0);
+    return min(floor(sum / q + hash12(vec2(fract(iTime) * 971.0, 3.7))) * q,
+               1000.0);
+}
+
+struct PowerOn {
+    float tLight;   // seconds to first light
+    float tRise;    // seconds from first light to a full picture
+    vec3 gun;       // per-gun emission, 0..1
+    float h, v;     // raster width and height
+    float focus;    // spot size multiplier
+    float roll;     // vertical sync phase, frames
+    float skew;     // line sync settling
+};
+
+// t: seconds into the warm-up, counting whatever heat the cathode kept.
+PowerOn powerOnAt(float t, float nonce) {
+    PowerOn s;
+    float ws = CRT_WARMUP_TIME_SCALE;
+    float age = tubeAge();
+    float wear = tubeWear();
+    float jit = 0.92 + 0.16 * hash12(vec2(nonce, 11.7));
+    float lag = 0.0;                // spread between the three guns
+    s.h = 1.0; s.v = 1.0; s.focus = 1.0; s.roll = 0.0; s.skew = 0.0;
+
+#if PWR_TECH == PWR_PLASMA
+    // No cathode: the panel is dark until the drive electronics start, then
+    // the picture is there.
+    s.tLight = 7.0 * ws * jit;
+    s.tRise = 0.12;
+#elif PWR_TECH == PWR_STORAGE
+    // The flood guns need their heaters; the face is bright by 30 s.
+    s.tLight = 16.0 * ws * jit;
+    s.tRise = 10.0 * ws;
+#elif CRT_ERA == 0
+    // Valve heaters, then the EHT rectifier, whose own heater is fed by the
+    // line output stage and so starts last.
+    s.tLight = (12.0 + 6.0 * age + 6.0 * wear) * ws * jit;
+    s.tRise = (8.0 + 5.0 * age + 5.0 * wear) * ws;
+    lag = 0.45;
+#elif CRT_ERA == 1
+    s.tLight = (7.0 + 5.0 * wear) * ws * jit;
+    s.tRise = (5.0 + 6.0 * wear) * ws;
+    lag = 0.35;
+#else
+    s.tLight = (3.0 + 4.0 * wear) * ws * jit;
+  #if !CRT_MONO && CRT_MASK_TYPE == 1
+    // Late grille sets hold the picture off until the cathode bias loop has
+    // settled, so it arrives quickly and already balanced.
+    s.tLight += 1.2 * ws;
+    s.tRise = 0.9 * ws;
+    lag = 0.04;
+  #else
+    s.tRise = 2.6 * ws;
+    lag = 0.15;
+  #endif
+#endif
+
+    float k = (t - s.tLight) / max(s.tRise, 1e-3);
+#if CRT_MONO || PWR_TECH == PWR_PLASMA
+    s.gun = vec3(smoothstep(0.0, 1.0, k));
+#else
+    lag += 0.4 * wear;
+    vec3 late = lag * vec3(setHash(1.0), setHash(2.0), setHash(3.0));
+    s.gun = smoothstep(late, vec3(1.0), vec3(k));
+#endif
+    k = clamp(k, 0.0, 1.0);
+
+#if PWR_TECH == PWR_RASTER || PWR_TECH == PWR_XY
+    float settle = 1.0 - k;
+  #if PWR_TECH == PWR_XY
+    // XY sets make their EHT from a free-running oscillator, so it is up
+    // before the cathode and only focus and size drift in.
+    s.focus = 1.0 + 0.7 * settle * settle;
+    s.h = s.v = 1.0 + 0.04 * CRT_HV_BREATHING * settle;
+  #elif CRT_ERA == 0
+    // Low EHT bends the beam too far and focuses it badly; a cold output
+    // stage does not drive the yoke fully. Width needs both, so the first
+    // picture is dim, soft and narrow, and fills out as it brightens.
+    float eht = mix(0.5, 1.0, smoothstep(0.0, 0.8, k));
+    float lineDrive = mix(0.58 - 0.08 * age, 1.0, smoothstep(0.0, 0.8, k));
+    float frameDrive = mix(0.62 - 0.10 * hash12(vec2(nonce, 5.1)), 1.0,
+                           smoothstep(0.0, 0.9, k));
+    s.h = lineDrive / sqrt(eht);
+    s.v = frameDrive / sqrt(eht);
+    s.focus = mix(1.0, 1.0 / eht, 0.9)
+            + 0.12 * (1.0 - clamp((t - s.tLight) / (70.0 * ws), 0.0, 1.0));
+    // Only sets that follow a broadcast signal have an oscillator to pull in.
+    #if CRT_INTERLACE
+    float pull = 1.0 - smoothstep(0.0, 0.75, k);
+    s.roll = fract((1.2 + 1.3 * age + hash12(vec2(nonce, 2.3))) * pull * pull);
+    s.skew = 0.05 * pull;
+    #endif
+  #else
+    // Solid-state deflection and EHT are running long before the cathode
+    // emits. The unloaded EHT is high, so the raster starts a little small
+    // and grows as beam current loads it; loose regulation shows it more.
+    s.h = s.v = 1.0 - 0.05 * CRT_HV_BREATHING * settle;
+    s.focus = 1.0 + (0.35 + 0.5 * wear) * settle;
+  #endif
+#elif PWR_TECH == PWR_INSTRUMENT
+    s.focus = 1.0 + 0.9 * (1.0 - k);
+#endif
+    return s;
+}
+
+// Built-in degaussing arrived with the 1964 colour chassis. Round-faced
+// colour tubes before that were degaussed by hand, and a monochrome tube has
+// no shadow mask to magnetise.
+float autoDegauss(float seq, float kept) {
+#if CRT_MONO || PWR_TECH == PWR_PLASMA
+    return 0.0;
+#else
+    float fitted = step(1.8, CRT_CURVE_RADIUS);
+    // The thermistor needs to cool before the coil can fire again.
+    return fitted * kept * exp(-seq / max(1.1 * CRT_WARMUP_TIME_SCALE, 1e-3));
+#endif
+}
+
+#if PWR_TECH == PWR_RASTER || PWR_TECH == PWR_INSTRUMENT || PWR_TECH == PWR_XY
+// The beam after the switch is opened. Deflection, EHT and cathode each have
+// their own time constant, and these are electrical, so they run in real time.
+struct PowerOff {
+    vec2 span;      // deflection left, 1 = full picture
+    float beam;     // beam power
+    float wash;     // how far the grid drive has replaced the picture
+    float spot;     // spot radius on the face
+    float ember;    // light from the still-hot cathodes
+};
+
+PowerOff powerOffAt(float t, float nonce) {
+    PowerOff s;
+    float age = tubeAge();
+    float jit = 0.88 + 0.24 * hash12(vec2(nonce, 7.9));
+    t /= jit;
+    s.span = vec2(1.0); s.beam = 1.0; s.wash = 0.0;
+    s.spot = 0.006; s.ember = 0.0;
+
+#if PWR_TECH == PWR_XY
+    // The spot killer senses the deflection stopping and cuts the beam while
+    // the figures are still drawing in. Early consumer sets leave a faint dot.
+    s.span = vec2(exp(-t * t / 0.06));
+    s.beam = 1.0 - smoothstep(0.0, 0.06, t);
+    s.ember = 0.5 * age * exp(-t / 0.6);
+#elif PWR_TECH == PWR_INSTRUMENT
+  #if CRT_P7_CASCADE
+    s.beam = 1.0 - smoothstep(0.0, 0.05, t);    // long afterglow does the rest
+  #else
+    // Electrostatic deflection goes as 1/V: as the accelerating voltage falls
+    // the trace grows a little, softens and is gone.
+    float kv = exp(-t / 1.0);
+    s.span = vec2(1.0 / kv);
+    s.beam = kv * kv * (1.0 - smoothstep(0.0, 0.09, t));
+    s.spot = 0.006 / kv;
+  #endif
+#elif CRT_ERA == 0
+    // Frame scan dies at once, line scan a fraction of a second later, and
+    // the charged tube keeps pulling electrons off a hot cathode: the dot.
+    float fade = mix(0.30, 0.85, age);
+  #if !CRT_MONO
+    fade *= 0.6;
+  #endif
+    s.span.y = exp(-t * t / 0.0040);
+    s.span.x = exp(-pow(max(t - 0.05, 0.0) / 0.16, 2.0));
+    s.beam = exp(-t / fade);
+    s.spot = 0.007 + 0.020 * (1.0 - exp(-t / (2.5 * fade)));
+#elif CRT_ERA == 1 && CRT_MONO
+    // Data monitors of the period have no beam dump either, only less EHT.
+    // The frame scan is taken as stopping between two fields, so a slow
+    // phosphor keeps the last page it was given.
+    s.span.y = t < 5e-5 ? 1.0 : 0.004;
+    s.span.x = exp(-pow(max(t - 0.03, 0.0) / 0.10, 2.0));
+    s.beam = exp(-t / 0.16);
+    s.spot = 0.006 + 0.012 * (1.0 - exp(-t / 0.5));
+#elif CRT_ERA == 1
+    // The tube is driven hard on to empty the EHT. The picture washes out,
+    // closes to a bright line, and the charge is gone before a dot can form.
+    float dump = mix(0.055, 0.10, CRT_HV_BREATHING);
+    s.wash = 0.65 * smoothstep(0.0, 0.05, t);
+    s.span.y = exp(-t * t / 0.007);
+    s.span.x = exp(-t * t / 0.12);
+    s.beam = (1.0 + 0.6 * s.wash) * exp(-t / dump);
+    s.spot = 0.008 + 0.02 * smoothstep(0.1, 0.5, t);
+    s.ember = 0.10 * smoothstep(0.15, 0.5, t) * exp(-t / 1.8);
+#else
+    // Tightly regulated sets blank the guns while the scan is still running.
+    // The rest empty the EHT through a raster that shrinks for about 0.12 s.
+  #if CRT_MONO || CRT_MASK_TYPE == 1
+    float clean = 1.0;
+  #else
+    float clean = 1.0 - smoothstep(0.05, 0.35, CRT_HV_BREATHING);
+  #endif
+    float sh = 1.0 - smoothstep(0.0, 0.16, t);
+    s.span = mix(vec2(mix(0.55, 1.0, sh), mix(0.35, 1.0, sh)), vec2(1.0), clean);
+    s.wash = 0.6 * (1.0 - clean) * smoothstep(0.0, 0.04, t);
+    s.beam = mix((1.0 - smoothstep(0.06, 0.16, t)),
+                 1.0 - smoothstep(0.0, 0.04, t), clean);
+  #if !CRT_MONO
+    s.ember = 0.02 * smoothstep(0.1, 0.6, t) * exp(-t / 2.2);
+  #endif
+#endif
+    return s;
+}
+
+// Soft-edged box of half-width s blurred by the beam spot, scaled so the
+// light it carries does not change as it narrows.
+vec3 beamSlab(vec3 x, float s, float spot) {
+    vec3 a = (x + s) / (spot * 0.85), b = (x - s) / (spot * 0.85);
+    vec3 wide = 0.5 * (tanh(clamp(a, -9.0, 9.0)) - tanh(clamp(b, -9.0, 9.0)))
+              / max(s, 1e-3);
+    // Narrower than the spot it is the spot: a plain Gaussian, so a dot
+    // comes out round.
+    float w2 = spot * spot + s * s / 3.0;
+    vec3 thin = exp(-0.5 * x * x / w2) * 0.798 / sqrt(w2);
+    return mix(thin, wide, smoothstep(1.0, 3.0, s / spot));
+}
+#endif
+
+#if PWR_TECH == PWR_RASTER || PWR_TECH == PWR_INSTRUMENT
+// Light landing at this point of the face from the collapsing raster. One
+// frame is long compared with the collapse, so the beam is followed through
+// it instead of being stamped once per frame.
+vec3 collapseDrive(vec2 uv, float t, float dt, float nonce, vec3 gun) {
+    PowerOff s = powerOffAt(t, nonce);
+    if (s.beam < 1e-5 && s.ember < 1e-4) return vec3(0.0);
+    PowerOff was = powerOffAt(t > 0.0 ? max(t - dt, 1e-4) : 0.0, nonce);
+
+    float aspect = iResolution.x / iResolution.y;
+    vec2 p = uv * 2.0 - 1.0;
+    vec2 spot = vec2(s.spot / aspect, s.spot);
+
+    // Undeflected beams land a little apart: in a row from an in-line gun,
+    // in a triangle from a delta gun.
+#if CRT_MONO
+    vec3 gx = vec3(0.0), gy = vec3(0.0);
+#elif CRT_MASK_TYPE == 3
+    vec3 gx = vec3(-0.9, 0.9, 0.0), gy = vec3(-0.5, -0.5, 1.0);
+#else
+    vec3 gx = vec3(-1.0, 0.0, 1.0), gy = vec3(0.0);
+#endif
+    vec2 split = spot * 0.8 * (1.0 - clamp(s.span, 0.0, 1.0));
+
+    vec3 lit = vec3(0.0);
+    for (int i = 0; i < 16; i++) {
+        float f = (float(i) + 0.5) / 16.0;
+        vec2 span = max(mix(was.span, s.span, f), vec2(0.002));
+        vec3 land = beamSlab(p.x - gx * split.x, span.x, spot.x)
+                  * beamSlab(p.y - gy * split.y, span.y, spot.y);
+        // The patch of picture squeezed under the spot here.
+        vec2 mid = clamp(p / span, -1.0, 1.0);
+        vec2 lo = max(mid - spot / span, -1.0);
+        vec2 hi = min(mid + spot / span, 1.0);
+        vec2 r = fract(vec2(0.7548777, 0.5698403) * float(i) + 0.5);
+        vec3 c = signalToDrive(adjustChroma(
+            fetchContent(mix(lo, hi, r) * 0.5 + 0.5)));
+        lit += mix(c, vec3(0.5), s.wash) * land;
+    }
+    lit *= s.beam / 16.0;
+
+    // Cathode glow: a soft patch per gun once the scan has gone.
+    vec3 ex = (p.x * aspect - gx * 0.07) / 0.075, ey = (p.y - gy * 0.07) / 0.075;
+    lit += s.ember * exp(-0.5 * (ex * ex + ey * ey));
+
+    // The phosphor saturates long before the beam stops getting denser.
+    lit *= gun;
+    return min(lit, 1.0) + 2.5 * (1.0 - exp(-max(lit - 1.0, 0.0) / 2.5));
+}
+#endif
+
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 res = iResolution.xy;
     vec2 uv = fragCoord / res;
@@ -657,7 +992,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     // ---------------- state machine (recomputed for every pixel, ------
     // ---------------- written only into the data row) -----------------
-    float seqClock = histP0.r + dt;
+    float seqClock = advanceClock(histP0.r, dt);
     float storedPowerNonce = histP0.g;
     float storedDegaussNonce = histP0.b;
     float powerState = histP0.a;
@@ -666,6 +1001,13 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float degaussClock = histP1.b + dt;
 
     bool powerOn = CRT_POWER_ON != 0;
+
+    // Emission of each gun, as left by the previous frame, and the warm-up
+    // time the cathode has banked.
+    vec4 histP8 = _CRT_CH1(vec2(8.5, 0.5) / res);
+    vec3 gun = initialized ? histP8.rgb : vec3(0.0);
+    float banked = initialized ? histP8.a : 0.0;
+    float coilCool = 1.0;
 
     if (!initialized) {
         // First frame after shader load / resize: treat as a power event
@@ -680,7 +1022,21 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     } else {
         if (storedPowerNonce != float(CRT_POWER_NONCE)) {
             // Panel power button: restart the sequence clock for the
-            // on- or off-sequence.
+            // on- or off-sequence. A set switched off keeps the warm-up it
+            // had reached and loses it as the cathode cools, so switching
+            // straight back on brings the picture back early.
+            bool wasOn = powerState > 0.5;
+            if (wasOn && !powerOn) {
+                PowerOn full = powerOnAt(0.0, storedPowerNonce);
+                banked = min(banked + seqClock, full.tLight + full.tRise);
+            } else if (!wasOn && powerOn) {
+                banked *= exp(-seqClock
+                              / max(25.0 * CRT_WARMUP_TIME_SCALE, 1e-3));
+                gun = vec3(0.0);
+            } else {
+                banked = 0.0;
+                gun = vec3(0.0);
+            }
             seqClock = 0.0;
             storedPowerNonce = float(CRT_POWER_NONCE);
             powerState = powerOn ? 1.0 : 0.0;
@@ -732,6 +1088,17 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         eraseClock = 0.0;
     }
   #endif
+
+    // A storage tube comes up fully written and stays that way until the
+    // page is erased. An operator pressed PAGE; here it is pressed for them
+    // a few seconds after the face is bright.
+    bool dvstFlooded = false;
+    if (powerOn) {
+        PowerOn warmUp = powerOnAt(0.0, storedPowerNonce);
+        dvstFlooded = seqClock + banked < warmUp.tLight + warmUp.tRise
+                                        + 4.0 * CRT_WARMUP_TIME_SCALE;
+        if (dvstFlooded) eraseClock = 0.0;
+    }
 
     // ---------------- progressive writing-beam clock (data pixel P5) ---
     // Time since the current draw pass was allowed to begin. The beam is
@@ -962,6 +1329,32 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             // P2.a to place the beam front; nothing else stores it.
             fragColor = vec4(writeClock, 0.0, 0.0, 0.0);
 #endif
+        } else if (x >= 6.0 && x < 9.0) {
+            // Power sequence state. While the set is off the raster geometry
+            // and gun emission stay as they were when the switch opened.
+            float t = seqClock + banked;
+            vec4 p6 = _CRT_CH1(vec2(6.5, 0.5) / res);
+            vec4 p7 = vec4(0.0);
+            vec4 p8 = vec4(gun, banked);
+            if (powerOn) {
+                PowerOn on = powerOnAt(t, storedPowerNonce);
+                float light = dot(on.gun, LUMA);
+                float kept = 1.0 - clamp(banked
+                    / max(on.tLight + on.tRise, 1e-3), 0.0, 1.0);
+                p6 = vec4(on.h, on.v, light, on.focus);
+                p7 = vec4(on.roll, on.skew, autoDegauss(seqClock, kept),
+                          t - on.tLight);
+                p8.rgb = on.gun;
+            } else {
+                p6.b = dot(gun, LUMA) * exp(-seqClock / 0.05);
+#if PWR_TECH == PWR_RASTER
+                p7.a = min(powerOffAt(seqClock, storedPowerNonce).span.y, 1.0);
+#else
+                p7.a = 1.0;
+#endif
+                if (!initialized) p6 = vec4(1.0, 1.0, 0.0, 1.0);
+            }
+            fragColor = x < 7.0 ? p6 : (x < 8.0 ? p7 : p8);
         } else {
             fragColor = vec4(0.0);
         }
@@ -969,7 +1362,21 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     }
 
     // ---------------- content pixels ----------------
-    vec3 content = fetchContent(uv);
+    vec2 src = uv;                  // where in the picture the beam is now
+#if PWR_TECH == PWR_XY
+    // Deflection dying on an XY set draws the same figures ever smaller.
+    float xyBeam = 1.0;
+    float xyEmber = 0.0;
+    if (!powerOn) {
+        PowerOff xyOff = powerOffAt(seqClock, storedPowerNonce);
+        src = (uv - 0.5) / max(xyOff.span, vec2(0.01)) + 0.5;
+        xyBeam = xyOff.beam * step(abs(src.x - 0.5), 0.5)
+                            * step(abs(src.y - 0.5), 0.5);
+        vec2 ep = (fragCoord / res * 2.0 - 1.0) * vec2(res.x / res.y, 1.0);
+        xyEmber = xyOff.ember * exp(-0.5 * dot(ep, ep) / (0.012 * 0.012));
+    }
+#endif
+    vec3 content = fetchContent(src);
     content = adjustChroma(content);
     vec3 drive = signalToDrive(content);
 
@@ -979,11 +1386,19 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float ablComp = 1.0 / (1.0 + CRT_ABL * max(aplIIR - 0.35, 0.0) * 2.2);
     drive *= ablComp;
 
-    // Beam only excites phosphor when powered and past the HV-up point;
-    // the visible on/off choreography (dot/line/raster) is pass 2's job,
-    // but the excitation source itself must honor power.
-    float beamOn = powerOn ? 1.0 : 0.0;
-    drive *= beamOn;
+    // The beam follows the cathodes up, and after the switch opens it does
+    // whatever this kind of set does with the charge it has left. A storage
+    // tube latches full-strength strokes; its brightness is the flood guns'.
+#if PWR_TECH == PWR_STORAGE
+    drive *= powerOn ? 1.0 : 0.0;
+#elif PWR_TECH == PWR_PLASMA
+    drive *= powerOn ? gun : vec3(0.0);
+#elif PWR_TECH == PWR_XY
+    drive *= gun * (powerOn ? 1.0 : xyBeam);
+#else
+    drive = powerOn ? drive * gun
+                    : collapseDrive(uv, seqClock, dt, storedPowerNonce, gun);
+#endif
 
 #if CRT_ROLLING_SCAN != 0 && !CRT_DVST && !CRT_PDP && CRT_VECTOR_MODE == 0
     // ---------------- rolling-scan beam injection ----------------------
@@ -1001,7 +1416,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   #else
     bool rollActive = true; // force (testing on unverified hardware)
   #endif
-    if (rollActive) {
+    if (rollActive && powerOn) {
         float w = clamp(dt * CRT_SCAN_RATE, 0.0, 1.0); // swept fraction this frame
         if (w < 0.999) {
             float rowPhase = 1.0 - uv.y;         // top row scans first
@@ -1033,7 +1448,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     // from the phosphor decay between field visits. The 1.5x gain
     // partially repays the halved line duty (real tubes paid the rest
     // in per-line flicker, and so do we).
-    if (estHz >= CRT_SCAN_RATE * 0.95) {
+    if (powerOn && estHz >= CRT_SCAN_RATE * 0.95) {
         float lineIdx = floor(uv.y * float(CRT_SCAN_LINES));
         float lineParity = mod(lineIdx, 2.0);
         float onField = 1.0 - step(0.5, abs(lineParity - fieldParity));
@@ -1047,9 +1462,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     // content luminance stays in `drive`, so per-stroke intensity levels
     // (dim comments, bright bold) come for free — the DVG's 16 levels as an
     // emergent property. Endpoint/corner dwell is measured for the G slot.
-    float vMask = vecBeamMask(uv, res);
-    float vDwell = vecDwell(uv, res, vMask);
-    drive *= vMask;
+    float vMask = vecBeamMask(src, res);
+    float vDwell = vecDwell(src, res, vMask) * dot(gun, LUMA) * xyBeam;
+    drive = drive * vMask + xyEmber * gun;
     if (CRT_VECTOR_GRAIN > 0.0 && vMask > 0.01) {
         // Per-stroke grain: deflection-amp noise / beam-current ripple / DAC
         // quantisation rides only the lit strokes (the frame-wide snow is the
@@ -1095,7 +1510,14 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
                    fragCoord.y >= cpos.y - csz.y - 1.0;
     }
 
-    if (eraseClock < DVST_ERASE_FLASH_T) {
+    if (!powerOn) {
+        // The flood guns hold the image. Without them nothing is stored.
+        stored *= exp(-dt / 0.05);
+        flash *= exp(-dt / 0.02);
+    } else if (dvstFlooded) {
+        stored = 1.0;
+        flash = 0.0;
+    } else if (eraseClock < DVST_ERASE_FLASH_T) {
         // Fade-positive pulse: the flood guns write the ENTIRE screen.
         stored = 1.1;
         flash = 0.0;

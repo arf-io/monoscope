@@ -625,7 +625,7 @@ crtctl load pre-lab
 - `templates/crt-display.glsl.tmpl` — `glassGlow()` (halation +
   diffusion + the static spatial spiral), `scanSample()` (bloom +
   deconvergence), `burnEfficiency()` (burn-in visibility + vintage
-  pattern), `collapseLight()` (the power-off dot's own halation skirt).
+  pattern), `collapseSpill()` (the halation of the power-off line and dot).
 - `templates/phosphor-state.glsl.tmpl` — `decayPiecewise()` (exact
   piecewise-exponential persistence), phosphor constant tables (EIA
   registration data via the labguysworld / FH-Muenster tables), the

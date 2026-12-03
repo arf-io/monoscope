@@ -85,6 +85,21 @@ done
 for mk in none grille slot delta; do run_case "mask=$mk" mask_type=$mk; done
 for gm in flat cylindrical spherical; do run_case "geom=$gm" geom_mode=$gm; done
 for era in tube60s ss80s modern90s; do run_case "era=$era" era=$era; done
+# The power sequence depends on display technology and era together.
+for era in tube60s ss80s modern90s; do
+    run_case "power-mono-$era" era=$era phosphor=p39 mask_type=none
+    run_case "power-off-mono-$era" era=$era phosphor=p4 mask_type=none \
+        power_on=false
+    run_case "power-off-delta-$era" era=$era mask_type=delta interlace=true \
+        power_on=false
+    run_case "power-off-vector-$era" era=$era vector_mode=outline phosphor=p4 \
+        mask_type=none power_on=false
+    run_case "power-off-scope-$era" era=$era phosphor=p31 geom_mode=flat \
+        mask_type=none power_on=false
+done
+run_case "power-off-dvst" phosphor=dvst mask_type=none power_on=false
+run_case "power-off-pdp" phosphor=pdp mask_type=grille power_on=false
+run_case "power-off-p7" phosphor=p7 mask_type=none power_on=false
 run_case "interlace" interlace=true
 run_case "debug" debug_state=true
 run_case "power-off" power_on=false

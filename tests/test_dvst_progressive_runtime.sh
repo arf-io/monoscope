@@ -48,6 +48,8 @@ crt, work, rate = sys.argv[1], sys.argv[2], sys.argv[3]
 spec = json.load(open(f"{crt}/params.json"))["params"]
 preset = dict(json.load(open(f"{crt}/presets/tek4010-storage.json"))["params"])
 preset["dvst_write_rate"] = float(rate)
+# Shorten the warm-up, during which the screen is fully written, to under 1 s.
+preset["warmup_time_scale"] = 0.02
 
 def fmt(key, val):
     s = spec[key]; t = s["type"]
