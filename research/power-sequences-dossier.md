@@ -77,8 +77,6 @@ operation also varies by a few per cent.
 
 - `curve_radius` stands in for the age of the set. A portable with flat glass
   would be read as newer than it is.
-- The Sony TV8-301W and the RCA XL-100 are solid-state sets whose presets use
-  the valve era, so they warm up like valve sets.
 - The operator's PAGE key on a storage tube is pressed automatically.
 - Switching back on within seconds resumes the warm-up where the cathode has
   cooled to. The cooling time is an estimate.

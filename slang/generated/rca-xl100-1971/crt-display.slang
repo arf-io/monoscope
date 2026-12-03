@@ -73,7 +73,7 @@
 #define CRT_DVST_AUTO_ERASE 1
 #define CRT_DVST_HOLD_DIM 1
 #define CRT_DVST_ORANGE_REFRESH 0
-#define CRT_ERA 0
+#define CRT_ERA 1
 #define CRT_ERASE_NONCE 0
 #define CRT_GEOM_MODE 2
 #define CRT_INTERLACE 1

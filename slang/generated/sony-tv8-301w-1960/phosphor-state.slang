@@ -74,7 +74,7 @@
 #define CRT_DVST_AUTO_ERASE 1
 #define CRT_DVST_HOLD_DIM 1
 #define CRT_DVST_ORANGE_REFRESH 0
-#define CRT_ERA 0
+#define CRT_ERA 1
 #define CRT_ERASE_NONCE 0
 #define CRT_GEOM_MODE 2
 #define CRT_INTERLACE 1
@@ -750,6 +750,11 @@ PowerOn powerOnAt(float t, float nonce) {
     // The flood guns need their heaters; the face is bright by 30 s.
     s.tLight = 16.0 * ws * jit;
     s.tRise = 10.0 * ws;
+#elif PWR_TECH == PWR_XY
+    // Arcade and home XY sets are solid state whatever tube they borrow.
+    s.tLight = (7.0 + 5.0 * wear) * ws * jit;
+    s.tRise = (5.0 + 6.0 * wear) * ws;
+    lag = 0.35;
 #elif CRT_ERA == 0
     // Valve heaters, then the EHT rectifier, whose own heater is fed by the
     // line output stage and so starts last.

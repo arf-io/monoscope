@@ -17,7 +17,7 @@
     "scan_lines": 480,
     "interlace": true,
     "h_bandwidth": 250.0,
-    "era": "tube60s",
+    "era": "ss80s",
     "hum_amp": 0.03,
     "noise": 0.03,
     "misconvergence": 1.2,
