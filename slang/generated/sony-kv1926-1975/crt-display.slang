@@ -359,6 +359,23 @@ float hash12(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
+// Smooth, time-invariant noise for distributing sparse optical samples.
+// The faceplate and phosphor coating do not rearrange every frame: temporal
+// randomization made a numerical integration trick look like physical
+// shimmer, especially at Metal/ProMotion refresh rates. Interpolating a
+// fixed coarse hash field breaks up discrete tap echoes without adding a
+// temporal signal that does not exist in the glass.
+float staticOpticalNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 // --------------------------------------------------------------------------
 // State texture access
 // --------------------------------------------------------------------------
@@ -499,6 +516,7 @@ struct PowerEnv {
     float hSpan;      // horizontal deflection span 0..1
     float vSpan;      // vertical deflection span 0..1
     float bright;     // luminance envelope (cathode emission, HV)
+    float collapseGain; // dot/line energy concentration only
     float focusMul;   // spot-size multiplier (warmup defocus)
     float sizeMul;    // raster size settle (HV stabilization)
     float roll;       // vertical sync roll offset added during lock-in
@@ -509,7 +527,8 @@ struct PowerEnv {
 PowerEnv powerEnvelope(float seq, float warm, float powerState, float nonce) {
     PowerEnv e;
     e.hSpan = 1.0; e.vSpan = 1.0; e.bright = 1.0; e.focusMul = 1.0;
-    e.sizeMul = 1.0; e.roll = 0.0; e.skew = 0.0; e.black = 0.0;
+    e.collapseGain = 1.0; e.sizeMul = 1.0; e.roll = 0.0;
+    e.skew = 0.0; e.black = 0.0;
 
     // Long-term thermal envelope (measured: sets settle over ~40 min,
     // here scaled): slight brightness rise then settle, focus tightens.
@@ -535,7 +554,8 @@ PowerEnv powerEnvelope(float seq, float warm, float powerState, float nonce) {
         } else if (seq < tDot) {
             float k = (seq - tHeater) / (tDot - tHeater);
             e.hSpan = 0.012; e.vSpan = 0.012;
-            e.bright = 6.0 * k;            // energy of the whole raster in
+            e.bright = thermal * k;        // cathode emission rises
+            e.collapseGain = 6.0;          // whole raster energy in one spot
             e.focusMul = 2.5;              // one spot (phosphor-saturated)
         } else if (seq < tLine) {
             float k = (seq - tDot) / (tLine - tDot);
@@ -546,22 +566,30 @@ PowerEnv powerEnvelope(float seq, float warm, float powerState, float nonce) {
             // hold focus close to nominal (was 2.0, badly defocused —
             // that bloomed the line out to several scanlines wide).
             e.vSpan = 0.012;
-            e.bright = mix(6.0, 3.5, k);   // line: ~height/spot energy gain
+            e.bright = thermal;
+            e.collapseGain = mix(6.0, 3.5, k);
             e.focusMul = mix(1.4, 1.15, k);
         } else if (seq < tUnfold) {
             float k = (seq - tLine) / (tUnfold - tLine);
             k = 1.0 - pow(1.0 - k, 2.2);
             e.vSpan = mix(0.012, 1.0, k);
-            e.bright = mix(3.5, 1.0, k);
+            e.bright = thermal;
+            // Concentration belongs only to the unresolved line. Retire it
+            // before individual raster rows become visible; carrying the
+            // gain into the normal sampling path flashed the whole picture
+            // and then made fixed glass transmission look as if it switched
+            // on at the end of startup.
+            e.collapseGain = mix(3.5, 1.0,
+                smoothstep(0.012, 0.18, e.vSpan));
             e.focusMul = mix(1.8, 1.15, k);
             // vertical hold hunts, slows, snaps in; parallelogram settles
             float lockK = 1.0 - k;
             e.roll = lockK * lockK * fract(seq * mix(4.0, 0.2, k));
             e.skew = 0.06 * lockK;
         } else {
+            e.bright = thermal;
             e.focusMul = mix(1.15, 1.0, min((seq - tUnfold) / (25.0 * WS * 6.67), 1.0));
         }
-        e.bright *= mix(0.0, thermal, smoothstep(tHeater, tDot, seq));
 #elif CRT_ERA == 1
         // 1980s solid state: flyback-derived HV — raster or nothing.
         // Degauss thunk at t=0, cathode fade-in, oversized raster settles.
@@ -819,7 +847,6 @@ vec3 scanSample(vec2 cuv, float focusMul, float cornerSoft) {
     float dB =  convPx * pxU;
 
     vec3 acc = vec3(0.0);
-    float wsum = 0.0;
 
     for (int line = 0; line < 2; line++) {
         float ly = y0 + float(line);
@@ -865,9 +892,12 @@ vec3 scanSample(vec2 cuv, float focusMul, float cornerSoft) {
             lineW += vec3(wxR, wx, wxB);
         }
         acc += edgeFade * wLine * (lineAcc / lineW);
-        wsum += edgeFade * wLine;
     }
-    return acc / max(wsum, 1e-4);
+    // Do not normalize the vertical beam weights: their Gaussian amplitude
+    // is the visible scanline structure. Besides flattening the raster,
+    // dividing two near-zero values in the dark gaps amplified tiny backend
+    // precision differences into shimmer on Metal.
+    return acc;
 }
 
 // Vector/instrument tubes steer the beam directly in XY instead of through
@@ -1001,7 +1031,7 @@ vec3 collapseLight(vec2 pFace, PowerEnv env) {
     }
     // Phosphor saturation: the core clips toward white-ish rather than
     // scaling forever (real spots read as white even on dim content).
-    vec3 core = content * env.bright;
+    vec3 core = content * env.bright * env.collapseGain;
     float coreLum = dot(core, LUMA);
     core = mix(core, vec3(coreLum), smoothstep(1.5, 6.0, coreLum) * 0.5);
 
@@ -1019,17 +1049,14 @@ vec3 glassGlow(vec2 cuv) {
     vec3 tight = vec3(0.0);
     vec3 wide = vec3(0.0);
     const int N = 12;
-    // Rotate the whole tap constellation per pixel and per frame.
+    // Rotate the whole tap constellation through a smooth, static field.
     // Real scatter is a continuum; with a fixed 12-tap kernel a small
     // isolated source (the cursor) reads as 12 discrete ghost copies.
-    // Jittering the spiral's phase decorrelates neighboring pixels and
-    // successive frames, so the same 12 taps integrate — spatially and
-    // in the eye — into the smooth annular halo the physics predicts.
-    float rot = hash12(cuv * res + vec2(fract(iTime * 13.0) * 289.0,
-                                        fract(iTime * 7.0) * 331.0))
-                * 6.2831853;
+    // Spatially varying its phase breaks up those coherent copies. The
+    // field is deliberately time-invariant because real glass is static.
+    float rot = staticOpticalNoise(cuv * res / 8.0) * 6.2831853;
     for (int i = 0; i < N; i++) {
-        float a = float(i) * 2.39996 + rot; // golden angle + jitter phase
+        float a = float(i) * 2.39996 + rot; // golden angle + spatial phase
         float r = sqrt((float(i) + 0.5) / float(N));
         vec2 d = vec2(cos(a), sin(a)) * r;
         vec3 sT = contentAt(cuv + d * (0.012 * res.y) / res);
@@ -1127,7 +1154,7 @@ float damperWires(float v) {
 // emphasis of a CRT grille — this is what makes a PDP look like a PDP
 // up close). Fill-factor compensation follows the CRT mask approach.
 // --------------------------------------------------------------------------
-vec3 pdpMask(vec2 fragCoord, vec3 emitted) {
+vec3 pdpMask(vec2 fragCoord, float driveLuma) {
     float cellW = iResolution.x / float(CRT_MASK_TRIADS);
     vec2 f = fract(fragCoord / max(cellW, 1.0));
     float hOpen = smoothstep(0.26, 0.34, f.y);
@@ -1139,8 +1166,7 @@ vec3 pdpMask(vec2 fragCoord, vec3 emitted) {
     vec3 open = m * hOpen * vOpen;
     // Luminance-faded strength + fill-factor gain (avg transmission
     // ~0.17/channel at full strength).
-    float lum = clamp(dot(emitted, LUMA), 0.0, 1.0);
-    float strength = CRT_MASK_STRENGTH * (1.0 - CRT_MASK_FADE * lum);
+    float strength = CRT_MASK_STRENGTH * (1.0 - CRT_MASK_FADE * driveLuma);
     return mix(vec3(1.0), open * 2.0, strength);
 }
 
@@ -1239,10 +1265,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     PowerEnv env = powerEnvelope(seqClock, warmClock, powerState, powerNonce);
 
-    // Fully dark tube: bezel-black with the faintest glass reflection.
+    // A cold cathode removes emitted light; it does not remove the physical
+    // mask, faceplate, bezel, or ambient reflection. Do not return early here:
+    // every power-on frame must traverse the same fixed optical stack.
     if (env.black > 0.5) {
-        fragColor = vec4(vec3(0.0035 * (1.0 - CRT_GLASS_TINT)), 1.0);
-        return;
+        env.bright = 0.0;
     }
 
     // Deep deflection collapse (power on/off dot & line phases): once the
@@ -1426,18 +1453,17 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         //     jittered.
         //
         // Stratification gets both: every tap keeps its own angular and radial
-        // cell and is jittered only WITHIN that cell. No tap can align with
-        // its neighbour into a ghost, and the variance is a fraction of the
-        // fully-random rotation's because no sample leaves its stratum. The
-        // gaussian weight keeps the falloff monotonic, and normalizing by the
-        // weight sum means a uniform field returns itself -- so the gain knob
-        // keeps the meaning the presets were tuned against.
+        // cell and is jittered only WITHIN that cell. The jitter comes from a
+        // smooth, fixed spatial field: no tap can align with its neighbour
+        // into a ghost, and static glass cannot shimmer. The gaussian weight
+        // keeps the falloff monotonic, and normalizing by the weight sum means
+        // a uniform field returns itself -- so the gain knob keeps the meaning
+        // the presets were tuned against.
         vec3 halo = vec3(0.0);
         float haloW = 0.0;
         const int HRINGS = 3;
         const int HSPOKES = 12;
-        float hseed = hash12(fragCoord + vec2(fract(iTime * 13.0) * 289.0,
-                                              fract(iTime * 7.0) * 331.0));
+        float hseed = staticOpticalNoise(fragCoord / 8.0);
         for (int r = 0; r < HRINGS; r++) {
             for (int s = 0; s < HSPOKES; s++) {
                 // Jitter inside this tap's own cell: +-half a spoke in angle,
@@ -1487,6 +1513,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             emittedV *= 1.0 + CRT_NOISE * 2.0 * (n - 0.5);
         }
 
+        // Mask relief is a function of phosphor drive, not the power-on
+        // envelope. Capturing it before env.bright keeps the physical mask
+        // stationary while the beam and cathode animate behind it.
+        float maskDriveLumaV = clamp(dot(emittedV, LUMA), 0.0, 1.0);
+
         // ---- power/warmup envelope + burn-in (Asteroids ghosts) ----
         emittedV *= env.bright;
         emittedV *= burnEfficiency(cuvV, doseV);
@@ -1494,8 +1525,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         // ---- colour-vector mask on the strokes (mono forces none) ----
 #if !CRT_MONO && CRT_MASK_TYPE != 0
         vec3 mwV = maskWeight(fragCoord);
-        float lumMaskV = clamp(dot(emittedV, LUMA), 0.0, 1.0);
-        mwV = mix(mwV, vec3(1.0), CRT_MASK_FADE * lumMaskV);
+        mwV = mix(mwV, vec3(1.0), CRT_MASK_FADE * maskDriveLumaV);
         float avgTV = mix(1.0, 1.0 / 3.0 + 2.0 / 3.0 * (1.0 - CRT_MASK_STRENGTH), 1.0);
         emittedV *= mwV * mix(1.0, 1.0 / max(avgTV, 0.34), CRT_MASK_STRENGTH * 0.85);
 #endif
@@ -1552,8 +1582,10 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             }
         }
 
-        vec3 emittedP = whitePoint(lightP) * env.bright;
-        emittedP *= pdpMask(fragCoord, emittedP);
+        vec3 emittedP = whitePoint(lightP);
+        float maskDriveLumaP = clamp(dot(emittedP, LUMA), 0.0, 1.0);
+        emittedP *= env.bright;
+        emittedP *= pdpMask(fragCoord, maskDriveLumaP);
         emittedP *= burnEfficiency(cuvP, s.a);
         // Large-area sustain flicker: whole lit field pulses together.
         emittedP *= 1.0 + CRT_FLICKER * 2.0 * sin(2.0 * PI * 9.7 * iTime)
@@ -1645,6 +1677,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         light += vec3(lift + lines);
     }
 
+    // Capture the unanimated phosphor drive used by the optional perceptual
+    // mask relief. The mask is fixed optics: cathode warmup and degauss may
+    // move or brighten the beam behind it, but may not fade the mask in later.
+    float maskDriveLuma = clamp(dot(whitePoint(light), LUMA), 0.0, 1.0);
+
     // ---- power/thermal envelope, sync bars ----
     light *= env.bright * syncShade;
 
@@ -1688,8 +1725,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec3 mw = maskWeight(fragCoord);
     // Brightness restoration: luminance-faded mask (zfast technique) +
     // gain toward the mask's average transmission.
-    float lum = clamp(dot(emitted, LUMA), 0.0, 1.0);
-    mw = mix(mw, vec3(1.0), CRT_MASK_FADE * lum);
+    mw = mix(mw, vec3(1.0), CRT_MASK_FADE * maskDriveLuma);
     float avgT = mix(1.0, 1.0 / 3.0 + 2.0 / 3.0 * (1.0 - CRT_MASK_STRENGTH), 1.0);
     emitted *= mw * mix(1.0, 1.0 / max(avgT, 0.34), CRT_MASK_STRENGTH * 0.85);
 #endif

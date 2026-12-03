@@ -8,7 +8,7 @@ contract consumed by the Swift overlay app.
 | Pass | Function | Output |
 | --- | --- | --- |
 | phosphor-state | `monoscope_phosphor_state` | RGBA16Float phosphor state; logical data row 0 is stored at the physical bottom row. |
-| crt-display | `monoscope_crt_display` | sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |
+| crt-display | `monoscope_crt_display` | IEC 61966-2-1 sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |
 
 Earlier packs named these functions `ghostcrtty_phosphor_state` and
 `ghostcrtty_crt_display`. A host that still looks them up by those

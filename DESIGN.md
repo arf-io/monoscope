@@ -69,8 +69,9 @@ Full research dossiers were compiled from: repairfaq.org (Goldwasser CRT
 FAQs), EIA phosphor registrations (labguysworld / FH-Münster tables),
 Randall & Wilkins 1945 (trap-emptying decay), Blur Busters CRT simulator,
 libretro shader corpus (crt-geom, guest-advanced, Lottes, Megatron),
-int10h monochrome guide, Sony Trinitron history, patents (spot killer
-US5920339, degauss US6037716, AFC US3322894).
+int10h monochrome guide, Sony Trinitron history, patents (slot-mask screen
+US3988777, staggered apertures US3900757, spot killer US5920339, degauss
+US6037716, AFC US3322894).
 
 | Behavior | Model | Key numbers |
 |---|---|---|
@@ -81,7 +82,7 @@ US5920339, degauss US6037716, AFC US3322894).
 | Beam spot | Gaussian scanline, σ grows with luminance (space charge), energy-normalized | crt-geom physics |
 | Bandwidth | Horizontal Gaussian from TVL knob | composite ≈300, PVM ≈600–800 |
 | Deconvergence | Per-channel weight-shifted taps, ~1.5× worse in corners | 0.2–2 px typical |
-| Masks | Grille (continuous stripes + damper wires at 1/3 & 2/3), slot (staggered bricks), delta (hex-packed triads); output-pixel locked; zfast luminance-fade + gain compensation | mono phosphor ⇒ **no mask**, enforced at compile time and by preset test |
+| Masks | Grille (continuous stripes + damper wires at 1/3 & 2/3), slot (interleaved RGB phosphor strips behind vertically staggered apertures and bridge bars), delta (hex-packed triads); fractional pitch sampled at output-pixel centers; zfast luminance-fade + gain compensation is keyed to unanimated phosphor drive so startup cannot fade the fixed mask in or out | US3988777 describes each RGB strip set and vertically rowed slots separated by bridges; US3900757 claims adjacent aperture rows staggered by about half a period; mono phosphor ⇒ **no mask**, enforced at compile time and by preset test |
 | Geometry | Quadratic warp: cylindrical (Trinitron, H-only) or spherical; radius in screen-heights (2–2.5 vintage, 3–5 FST) | pincushion/trapezoid/parallelogram/rotation pots |
 | Power on (tube60s) | heater delay → undeflected dot → H opens (bright line) → V unfolds with sync roll-in and skew settle | dot only on scan-independent-HV designs — solid-state sets by construction cannot show it |
 | Power on (ss80s) | degauss thunk (PTC decay τ≈0.45 s) + cathode fade-in + oversized raster settling | first light 5–20 s (scaled) |
@@ -91,9 +92,9 @@ US5920339, degauss US6037716, AFC US3322894).
 | Hum bar | Dark band drifting up, period ≈8 s (59.94 vs 60 Hz beat) | 2–15% amplitude |
 | HV breathing | Size ∝ 1/√V, sag ≈1 kV/mA → bright scenes grow/bloom | ≤1.5% healthy |
 | Burn-in | Dose ∝ ∫luminance·dt (Coulomb aging), efficiency loss shows as darkening; stochastic rounding keeps sub-epsilon increments unbiased in fp16; optional pre-aged "vintage" ghost pattern | real: thousands of hours; knob compresses (documented) |
-| Halation/diffusion | Wide desaturated ring + tight colored glow; golden-angle taps with per-pixel/per-frame phase jitter (sparse kernel integrates to a smooth halo instead of discrete ghost images around point sources) | faceplate internal reflection |
+| Halation/diffusion | Wide desaturated ring + tight colored glow; golden-angle taps distributed by a smooth, time-invariant spatial field (sparse kernel integrates without inventing temporal glass shimmer) | faceplate internal reflection |
 | White point | D65 identity (sRGB *is* codified P22) ↔ D93 Japanese consumer cold white | Trinitrons shipped cold |
-| Glass | Transmission knob (0.27 dark / 0.42 std mono / ~0.65 color); contrast improves quadratically | emitted crosses once, ambient twice |
+| Glass | Fixed faceplate transmission from frame zero (0.27 dark / 0.42 std mono / ~0.65 color); power/degauss animate only the beam behind it; contrast improves quadratically | emitted crosses once, ambient twice; cold/off frames still traverse faceplate, bezel, and ambient optics |
 | Vector / XY | Random-scan class: beam mask from content (Sobel edge = outline, luma threshold = stroke) replaces the raster; pass-2 Gaussian core + wide golden-angle halo + endpoint/corner dwell dots; stroke-density feeds the APL slot → refresh-droop flicker; scanlines/interlace/sync/hum/retrace disabled, warp/glass/burn-in/collapse-to-dot kept; colour vector keeps shadow mask + deconvergence on the strokes | P4 white (Asteroids/Vectrex — *not* green), P31 scope, P22 shadow-mask colour (Tempest/Star Wars); woscope Gaussian beam profile; MAME vector bloom ≫ raster; DVG 16 intensity levels + dwell dots; slew-limited corners |
 | DVST storage | Bistable P1-green willemite (Zn₂SiO₄:Mn, ~525 nm) storage mesh; written strokes latch forever at a fixed stored level, no decay; erase = full-screen green flash + collapse + lockout. **Progressive write**: the beam is a random-access vector store drawing point-to-point over time, so the page is laid down top-to-bottom (with a slight L→R tilt) behind an advancing front; `T_draw = (0.18 s + 2.30 s·page_fullness)/write_rate` (fullness = measured ink fraction / 0.09 full-page reference, clamped), i.e. a full page draws slower than a sparse one; freshly written strokes flash bright-white-green at the front and settle to stored (τ 180 ms) — the visible writing spot. Once the initial page finishes, latch is immediate (typing draws where you type). | Stored writing speed **1500–4000 vector-in/s** (Tek rating — *cm/ms*, not the cm/µs of variable-persistence scope tubes); dense full page **~1.8–5 s** ("several seconds for complex pictures"); erase pulse ~0.5 s real / lockout ~1 s (sim 0.75 s in-range). See research/dvst-writing-dossier.md |
 

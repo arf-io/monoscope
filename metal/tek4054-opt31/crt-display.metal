@@ -10,6 +10,7 @@ struct PowerEnv
     float hSpan;
     float vSpan;
     float bright;
+    float collapseGain;
     float focusMul;
     float sizeMul;
     float roll;
@@ -136,6 +137,7 @@ PowerEnv powerEnvelope(thread const float& seq, thread const float& warm, thread
     e.vSpan = 1.0;
     e.bright = 1.0;
     e.focusMul = 1.0;
+    e.collapseGain = 1.0;
     e.sizeMul = 1.0;
     e.roll = 0.0;
     e.skew = 0.0;
@@ -173,8 +175,8 @@ float3 collapseLine(thread const float& u, constant GhostCrtUniforms& gcu, textu
     for (int i = 0; i < 12; i++)
     {
         float2 param = float2(u, (float(i) + 0.5) / 12.0);
-        float4 _1230 = stateAt(param, gcu, previousPassTexture, previousPassTextureSmplr);
-        acc += _1230.xyz;
+        float4 _1280 = stateAt(param, gcu, previousPassTexture, previousPassTextureSmplr);
+        acc += _1280.xyz;
     }
     return acc / float3(12.0);
 }
@@ -188,8 +190,8 @@ float3 collapseAll(constant GhostCrtUniforms& gcu, texture2d<float> previousPass
         for (int x = 0; x < 4; x++)
         {
             float2 param = (float2(float(x), float(y)) + float2(0.5)) / float2(4.0);
-            float4 _1269 = stateAt(param, gcu, previousPassTexture, previousPassTextureSmplr);
-            acc += _1269.xyz;
+            float4 _1319 = stateAt(param, gcu, previousPassTexture, previousPassTextureSmplr);
+            acc += _1319.xyz;
         }
     }
     return acc / float3(16.0);
@@ -221,7 +223,7 @@ float3 collapseLight(thread const float2& pFace, thread const PowerEnv& env, con
         float sx = exp(((-0.5) * (pFace.x / (spotH * 6.0))) * (pFace.x / (spotH * 6.0)));
         skirt *= sx;
     }
-    float3 core = content * env.bright;
+    float3 core = (content * env.bright) * env.collapseGain;
     float coreLum = dot(core, float3(0.2989999949932098388671875, 0.58700001239776611328125, 0.114000000059604644775390625));
     core = mix(core, float3(coreLum), float3(smoothstep(1.5, 6.0, coreLum) * 0.5));
     return (core * gy) + ((core * skirt) * 0.119999997317790985107421875);
@@ -301,8 +303,7 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     PowerEnv env = powerEnvelope(param_2, param_3, param_4, param_5, gcu);
     if (env.black > 0.5)
     {
-        fragColor = float4(float3(0.0035000001080334186553955078125 * (1.0 - gcu.crt_glass_tint)), 1.0);
-        return;
+        env.bright = 0.0;
     }
     if (env.vSpan < 0.180000007152557373046875)
     {
@@ -325,37 +326,37 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     PowerEnv param_9 = env;
     float param_10 = apl;
     float param_11 = 0.0;
-    float2 _1818 = warpToContent(param_8, param_9, param_10, param_11, gcu);
-    float2 cuvD = _1818;
-    bool _1821 = cuvD.x < 0.0;
-    bool _1828;
-    if (!_1821)
+    float2 _1851 = warpToContent(param_8, param_9, param_10, param_11, gcu);
+    float2 cuvD = _1851;
+    bool _1854 = cuvD.x < 0.0;
+    bool _1861;
+    if (!_1854)
     {
-        _1828 = cuvD.x > 1.0;
+        _1861 = cuvD.x > 1.0;
     }
     else
     {
-        _1828 = _1821;
+        _1861 = _1854;
     }
-    bool _1835;
-    if (!_1828)
+    bool _1868;
+    if (!_1861)
     {
-        _1835 = cuvD.y < 0.0;
+        _1868 = cuvD.y < 0.0;
     }
     else
     {
-        _1835 = _1828;
+        _1868 = _1861;
     }
-    bool _1842;
-    if (!_1835)
+    bool _1875;
+    if (!_1868)
     {
-        _1842 = cuvD.y > 1.0;
+        _1875 = cuvD.y > 1.0;
     }
     else
     {
-        _1842 = _1835;
+        _1875 = _1868;
     }
-    if (_1842)
+    if (_1875)
     {
         fragColor = float4(float3(0.0035000001080334186553955078125 * (1.0 - gcu.crt_glass_tint)), 1.0);
         return;
@@ -363,23 +364,23 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     cuvD.y = fast::max(cuvD.y, 2.5 / res.y);
     float2 px = float2(1.0) / res;
     float2 param_12 = cuvD;
-    float4 _1869 = stateAt(param_12, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1902 = stateAt(param_12, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_13 = cuvD + float2(px.x, 0.0);
-    float4 _1877 = stateAt(param_13, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1910 = stateAt(param_13, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_14 = cuvD - float2(px.x, 0.0);
-    float4 _1886 = stateAt(param_14, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1919 = stateAt(param_14, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_15 = cuvD + float2(0.0, px.y);
-    float4 _1895 = stateAt(param_15, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1928 = stateAt(param_15, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_16 = cuvD - float2(0.0, px.y);
-    float4 _1904 = stateAt(param_16, gcu, previousPassTexture, previousPassTextureSmplr);
-    float4 s = ((((_1869 * 0.4000000059604644775390625) + (_1877 * 0.1500000059604644775390625)) + (_1886 * 0.1500000059604644775390625)) + (_1895 * 0.1500000059604644775390625)) + (_1904 * 0.1500000059604644775390625);
+    float4 _1937 = stateAt(param_16, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 s = ((((_1902 * 0.4000000059604644775390625) + (_1910 * 0.1500000059604644775390625)) + (_1919 * 0.1500000059604644775390625)) + (_1928 * 0.1500000059604644775390625)) + (_1937 * 0.1500000059604644775390625);
     float halo = 0.0;
     for (int i = 0; i < 4; i++)
     {
         float a = (float(i) * 1.57079994678497314453125) + 0.785399973392486572265625;
         float2 param_17 = cuvD + ((float2(cos(a), sin(a)) * 6.0) * px);
-        float4 _1934 = stateAt(param_17, gcu, previousPassTexture, previousPassTextureSmplr);
-        halo += _1934.y;
+        float4 _1967 = stateAt(param_17, gcu, previousPassTexture, previousPassTextureSmplr);
+        halo += _1967.y;
     }
     halo *= 0.25;
     float3 emitted = ((((float3(0.0320000015199184417724609375, 0.37999999523162841796875, 0.0199999995529651641845703125) * fast::clamp(s.x, 0.0, 1.2000000476837158203125)) * 0.5) + ((float3(0.660000026226043701171875, 1.0, 0.550000011920928955078125) * s.y) * 1.10000002384185791015625)) + ((float3(0.660000026226043701171875, 1.0, 0.550000011920928955078125) * halo) * 0.180000007152557373046875)) + ((float3(1.0, 0.2800000011920928955078125, 0.0199999995529651641845703125) * s.z) * 0.550000011920928955078125);
@@ -416,12 +417,13 @@ fragment monoscope_crt_display_out monoscope_crt_display(constant GhostCrtUnifor
     float4 param;
     mainImage(param, param_1, g_contentMode, g_seq, g_aspect, g_shiftY, g_ilOffset, gcu, previousPassTexture, previousPassTextureSmplr);
     out.FragColor = param;
-    float4 _2498 = out.FragColor;
-    float3 _2505 = powr(fast::clamp(_2498.xyz, float3(0.0), float3(1.0)), float3(0.4545454680919647216796875));
-    out.FragColor.x = _2505.x;
-    out.FragColor.y = _2505.y;
-    out.FragColor.z = _2505.z;
+    float3 linear = fast::clamp(out.FragColor.xyz, float3(0.0), float3(1.0));
+    float3 lo = linear * 12.9200000762939453125;
+    float3 hi = (powr(linear, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875);
+    float3 _2564 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
+    out.FragColor.x = _2564.x;
+    out.FragColor.y = _2564.y;
+    out.FragColor.z = _2564.z;
     out.FragColor.w = 1.0;
     return out;
 }
-
