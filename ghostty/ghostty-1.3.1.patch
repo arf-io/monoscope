@@ -1,0 +1,1500 @@
+From 161bdfb22e72eb36c22d5093dc2087c7668b66f3 Mon Sep 17 00:00:00 2001
+From: damienheiser <dc@arf.io>
+Date: Thu, 3 Dec 2026 08:12:06 -0800
+Subject: [PATCH] renderer: feedback history textures and pointer warp for
+ custom shaders
+
+---
+ pkg/opengl/Texture.zig                        |   5 +
+ src/Surface.zig                               |  23 +-
+ src/config/Config.zig                         |  24 +
+ src/renderer/Metal.zig                        |  29 ++
+ src/renderer/OpenGL.zig                       |  19 +
+ src/renderer/crt_geometry.zig                 | 453 ++++++++++++++++++
+ src/renderer/generic.zig                      | 394 ++++++++++++---
+ src/renderer/metal/post_pipeline_format.zig   |  36 ++
+ src/renderer/metal/shaders.zig                |  33 +-
+ src/renderer/shaders/shadertoy_prefix.glsl    |   7 +-
+ src/renderer/shaders/shadertoy_present.glsl   |  11 +
+ .../shaders/test_shadertoy_feedback.glsl      |  11 +
+ src/renderer/shadertoy.zig                    |  80 +++-
+ 13 files changed, 1059 insertions(+), 66 deletions(-)
+ create mode 100644 src/renderer/crt_geometry.zig
+ create mode 100644 src/renderer/metal/post_pipeline_format.zig
+ create mode 100644 src/renderer/shaders/shadertoy_present.glsl
+ create mode 100644 src/renderer/shaders/test_shadertoy_feedback.glsl
+
+diff --git a/pkg/opengl/Texture.zig b/pkg/opengl/Texture.zig
+index 03e794855..2265231b4 100644
+--- a/pkg/opengl/Texture.zig
++++ b/pkg/opengl/Texture.zig
+@@ -74,6 +74,11 @@ pub const InternalFormat = enum(c_int) {
+     srgb = c.GL_SRGB8,
+     srgba = c.GL_SRGB8_ALPHA8,
+ 
++    // Half-float RGBA. Used for custom-shader feedback history textures,
++    // which store linear-light values and need more precision than 8-bit
++    // in the darks (phosphor decay tails).
++    rgba16f = c.GL_RGBA16F,
++
+     rgba_compressed = c.GL_COMPRESSED_RGBA_BPTC_UNORM,
+     srgba_compressed = c.GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM,
+ 
+diff --git a/src/Surface.zig b/src/Surface.zig
+index 4d66622e3..44d1ab23f 100644
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -25,6 +25,7 @@ const oni = @import("oniguruma");
+ const crash = @import("crash/main.zig");
+ const unicode = @import("unicode/main.zig");
+ const rendererpkg = @import("renderer.zig");
++const crt_geometry = @import("renderer/crt_geometry.zig");
+ const termio = @import("termio.zig");
+ const font = @import("font/main.zig");
+ const Command = @import("Command.zig");
+@@ -336,6 +337,11 @@ const DerivedConfig = struct {
+     notify_on_command_finish_action: configpkg.Config.NotifyOnCommandFinishAction,
+     notify_on_command_finish_after: Duration,
+     key_remaps: input.KeyRemapSet,
++    /// Geometry of the CRT simulation the custom shaders implement, used to
++    /// put the pointer through the same warp as the image. `identity` when
++    /// the feature is off or the shaders aren't a CRT sim, in which case
++    /// pointer mapping is a no-op.
++    crt_pointer_warp: crt_geometry.Geometry,
+ 
+     const Link = struct {
+         regex: oni.Regex,
+@@ -396,6 +402,10 @@ const DerivedConfig = struct {
+             .selection_clear_on_copy = config.@"selection-clear-on-copy",
+             .selection_clear_on_typing = config.@"selection-clear-on-typing",
+             .selection_word_chars = try alloc.dupe(u21, config.@"selection-word-chars".codepoints),
++            .crt_pointer_warp = if (config.@"custom-shader-pointer-warp")
++                crt_geometry.fromShaderPaths(alloc, config.@"custom-shader")
++            else
++                .identity,
+             .vt_kam_allowed = config.@"vt-kam-allowed",
+             .wait_after_command = config.@"wait-after-command",
+             .window_padding_top = config.@"window-padding-y".top_left,
+@@ -5065,8 +5075,19 @@ pub fn colorSchemeCallback(self: *Surface, scheme: apprt.ColorScheme) !void {
+ }
+ 
+ pub fn posToViewport(self: Surface, xpos: f64, ypos: f64) terminal.point.Coordinate {
++    // If a CRT shader is warping the image, warp the pointer the same way
++    // so it lands on the cell that is actually drawn under it. This is a
++    // no-op for an identity geometry, which is the case for every shader
++    // that isn't a CRT sim and whenever the feature is disabled.
++    const pos = self.config.crt_pointer_warp.mapSurfacePos(
++        xpos,
++        ypos,
++        @floatFromInt(self.size.screen.width),
++        @floatFromInt(self.size.screen.height),
++    );
++
+     // Get our grid cell
+-    const coord: rendererpkg.Coordinate = .{ .surface = .{ .x = xpos, .y = ypos } };
++    const coord: rendererpkg.Coordinate = .{ .surface = .{ .x = pos.x, .y = pos.y } };
+     const grid = coord.convert(.grid, self.size).grid;
+     return .{ .x = grid.x, .y = grid.y };
+ }
+diff --git a/src/config/Config.zig b/src/config/Config.zig
+index 278ffd7e2..e308dae68 100644
+--- a/src/config/Config.zig
++++ b/src/config/Config.zig
+@@ -3027,6 +3027,30 @@ keybind: Keybinds = .{},
+ /// This can be changed at runtime and will affect all open terminals.
+ @"custom-shader-animation": CustomShaderAnimation = .true,
+ 
++/// If `true` (default), mouse positions are mapped through the geometry of
++/// a CRT simulation shader before being resolved to a grid cell.
++///
++/// A CRT shader is a post-process: it resamples the terminal image through
++/// a virtual tube, so the cell drawn under a given screen pixel is not the
++/// cell the terminal believes is there. On a curved tube the mismatch is
++/// worst in the corners, where selecting text or hitting a mouse-reporting
++/// target becomes guesswork. With this enabled the pointer is put through
++/// the same mapping as the image, so clicks land on the cell you see.
++///
++/// The geometry is read from the `CRT_*` defines that the shader generator
++/// injects into the shader source, so it follows whatever tube preset is
++/// loaded with no separate configuration. Shaders without those defines --
++/// which is every ordinary Shadertoy shader -- are unaffected, and this
++/// option then does nothing.
++///
++/// Only the settled geometry is applied. Animated terms (power-on raster
++/// growth, degauss shimmy, sync-settle skew, and the high-voltage sag that
++/// tracks picture brightness) are deliberately ignored: a pointer that
++/// chased the picture would be worse than one that ignores the motion.
++///
++/// This can be changed at runtime and will affect all open terminals.
++@"custom-shader-pointer-warp": bool = true,
++
+ /// Bell features to enable if bell support is available in your runtime. Not
+ /// all features are available on all runtimes. The format of this is a list of
+ /// features to enable separated by commas. If you prefix a feature with `no-`
+diff --git a/src/renderer/Metal.zig b/src/renderer/Metal.zig
+index 6c7432d21..36d1be86c 100644
+--- a/src/renderer/Metal.zig
++++ b/src/renderer/Metal.zig
+@@ -209,9 +209,19 @@ pub fn initShaders(
+             mtl.MTLPixelFormat.bgra8unorm_srgb
+         else
+             mtl.MTLPixelFormat.bgra8unorm,
++        // All post pipelines except the final present pass render into
++        // the feedback history/scratch textures, which use this format
++        // (see historyTextureOptions); the pipeline attachment format
++        // must match the texture or Metal silently renders garbage.
++        history_pixel_format,
+     );
+ }
+ 
++/// Pixel format for custom-shader feedback history textures. Must be
++/// used both for the textures (historyTextureOptions) and for the
++/// attachment format of every post pipeline that renders into them.
++const history_pixel_format: mtl.MTLPixelFormat = .rgba16float;
++
+ /// Get the current size of the runtime surface.
+ pub fn surfaceSize(self: *const Metal) !struct { width: u32, height: u32 } {
+     const bounds = self.layer.layer.getProperty(graphics.Rect, "bounds");
+@@ -310,6 +320,25 @@ pub inline fn textureOptions(self: Metal) Texture.Options {
+     };
+ }
+ 
++/// Returns the options to use when constructing custom-shader feedback
++/// history textures (and the scratch target they swap with). Half-float
++/// linear format: feedback values must survive round trips without sRGB
++/// quantization (see the OpenGL counterpart for details).
++pub inline fn historyTextureOptions(self: Metal) Texture.Options {
++    return .{
++        .device = self.device,
++        .pixel_format = history_pixel_format,
++        .resource_options = .{
++            .cpu_cache_mode = .write_combined,
++            .storage_mode = self.default_storage_mode,
++        },
++        .usage = .{
++            .shader_read = true,
++            .render_target = true,
++        },
++    };
++}
++
+ pub inline fn samplerOptions(self: Metal) Sampler.Options {
+     return .{
+         .device = self.device,
+diff --git a/src/renderer/OpenGL.zig b/src/renderer/OpenGL.zig
+index 4b01da0c5..9651fb0ae 100644
+--- a/src/renderer/OpenGL.zig
++++ b/src/renderer/OpenGL.zig
+@@ -365,6 +365,25 @@ pub inline fn textureOptions(self: OpenGL) Texture.Options {
+     };
+ }
+ 
++/// Returns the options to use when constructing custom-shader feedback
++/// history textures (and the scratch target they swap with). These hold
++/// linear-light intermediate values across frames, so they use a half-float
++/// format: an sRGB8 roundtrip would quantize low-luminance feedback (e.g.
++/// phosphor decay tails) to nothing, and FRAMEBUFFER_SRGB must not encode
++/// on write (GL_RGBA16F is not an sRGB format, so it does not).
++pub inline fn historyTextureOptions(self: OpenGL) Texture.Options {
++    _ = self;
++    return .{
++        .format = .rgba,
++        .internal_format = .rgba16f,
++        .target = .@"2D",
++        .min_filter = .linear,
++        .mag_filter = .linear,
++        .wrap_s = .clamp_to_edge,
++        .wrap_t = .clamp_to_edge,
++    };
++}
++
+ /// Returns the options to use when constructing samplers.
+ pub inline fn samplerOptions(self: OpenGL) Sampler.Options {
+     _ = self;
+diff --git a/src/renderer/crt_geometry.zig b/src/renderer/crt_geometry.zig
+new file mode 100644
+index 000000000..11ebe6b83
+--- /dev/null
++++ b/src/renderer/crt_geometry.zig
+@@ -0,0 +1,453 @@
++//! Pointer warping for the CRT display shader.
++//!
++//! The CRT simulation is a post-process: it resamples the terminal image
++//! through a virtual tube's geometry, so what you see at a given screen
++//! pixel is not the cell the terminal thinks lives there. On a curved tube
++//! the error is worst in the corners, where selecting text or hitting a
++//! mouse-reporting target becomes guesswork.
++//!
++//! The shader's `warpToContent()` maps a screen position to the content
++//! position it samples. That is exactly the direction a pointer needs: the
++//! pixel under the cursor is *displaying* content `warpToContent(cursor)`,
++//! so applying the same function to the pointer lands it on the cell the
++//! user is actually looking at. No inverse is required.
++//!
++//! Only the steady-state terms are ported. The shader's warp also carries
++//! transient factors -- power-on span collapse, sync-settle skew, degauss
++//! shimmy, and HV breathing that tracks average picture level -- which are
++//! animated and, for a settled tube, unity. Reproducing them would make the
++//! pointer chase the picture. They are deliberately omitted; see
++//! `warpToContent` for the per-term accounting.
++//!
++//! Values are parsed out of the generated shader source rather than
++//! configured separately, so the mapping tracks whatever preset is live:
++//! `crtctl` regenerates the shader and reloads the config on every knob
++//! turn, and this is re-derived from the same file the GPU just got.
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const configpkg = @import("../config.zig");
++
++const log = std.log.scoped(.crt_geometry);
++
++/// Largest shader we'll read looking for the define block. The generated
++/// passes are ~60KB; this is slack, not a target.
++const max_shader_bytes = 4 * 1024 * 1024;
++
++/// Derive the tube geometry from a `custom-shader` path list.
++///
++/// Shaders are read in configured order and the last one carrying a `CRT_*`
++/// define block wins, which is the optical pass: the generator emits the
++/// same geometry into every pass, and the display pass is the one that
++/// actually resamples through it.
++///
++/// This never fails the caller. A shader that cannot be read or parsed is
++/// logged and skipped, leaving the pointer unwarped -- degrading to today's
++/// behavior is always better than moving the pointer somewhere wrong.
++pub fn fromShaderPaths(
++    alloc: Allocator,
++    paths: configpkg.RepeatablePath,
++) Geometry {
++    var result: Geometry = .identity;
++
++    for (paths.value.items) |item| {
++        const path, const optional = switch (item) {
++            .optional => |p| .{ p, true },
++            .required => |p| .{ p, false },
++        };
++
++        const src = std.fs.cwd().readFileAlloc(
++            alloc,
++            path,
++            max_shader_bytes,
++        ) catch |err| {
++            if (err != error.FileNotFound or !optional) {
++                log.warn(
++                    "unable to read shader for pointer warp, " ++
++                        "pointer will not be warped path={s} err={}",
++                    .{ path, err },
++                );
++            }
++            continue;
++        };
++        defer alloc.free(src);
++
++        const parsed = Geometry.parse(src);
++        if (!parsed.isIdentity()) result = parsed;
++    }
++
++    return result;
++}
++
++/// The steady-state geometry of the virtual tube, as parsed from the
++/// `#define CRT_*` block that the generator injects into each shader.
++///
++/// Defaults are the neutral element: a flat tube at unity size and centered,
++/// which makes `warpToContent` the identity map. A shader with none of these
++/// defines (any ordinary Shadertoy shader) therefore leaves the pointer
++/// untouched.
++pub const Geometry = struct {
++    /// 0 = flat, 1 = cylindrical (horizontal only -- an aperture grille
++    /// cannot curve vertically), 2 = spherical.
++    geom_mode: u8 = 0,
++    /// Faceplate curvature, in the shader's arbitrary radius units. Larger
++    /// is flatter; the shader clamps to >= 1.
++    curve_radius: f64 = 8.0,
++    /// E-W correction misadjust: vertical-rate parabola modulating width.
++    pincushion: f64 = 0.0,
++    /// Yoke asymmetry.
++    trapezoid: f64 = 0.0,
++    parallelogram: f64 = 0.0,
++    /// Yoke rotation, radians.
++    rotation: f64 = 0.0,
++    /// Service-pot size and position.
++    h_size: f64 = 1.0,
++    v_size: f64 = 1.0,
++    h_pos: f64 = 0.0,
++    v_pos: f64 = 0.0,
++    /// Fraction of the image scanned off the edges of the faceplate.
++    overscan: f64 = 0.0,
++
++    pub const identity: Geometry = .{};
++
++    /// True when this geometry maps every point to itself, so callers can
++    /// skip the work entirely.
++    pub fn isIdentity(self: Geometry) bool {
++        return self.geom_mode == 0 and
++            self.pincushion == 0.0 and
++            self.trapezoid == 0.0 and
++            self.parallelogram == 0.0 and
++            self.rotation == 0.0 and
++            self.h_size == 1.0 and
++            self.v_size == 1.0 and
++            self.h_pos == 0.0 and
++            self.v_pos == 0.0 and
++            self.overscan == 0.0;
++    }
++
++    /// Parse the `#define CRT_*` block out of shader source.
++    ///
++    /// Unrecognized defines are ignored and a shader with none of them
++    /// yields `identity`, so this is safe to run over any custom shader.
++    pub fn parse(src: []const u8) Geometry {
++        var self: Geometry = .{};
++        var found = false;
++
++        var lines = std.mem.tokenizeAny(u8, src, "\r\n");
++        while (lines.next()) |raw| {
++            const line = std.mem.trim(u8, raw, " \t");
++            if (!std.mem.startsWith(u8, line, "#define ")) continue;
++
++            var it = std.mem.tokenizeAny(u8, line["#define ".len..], " \t");
++            const name = it.next() orelse continue;
++            if (!std.mem.startsWith(u8, name, "CRT_")) continue;
++            const value = it.next() orelse continue;
++
++            if (setField(&self, name, value)) found = true;
++        }
++
++        if (!found) return .identity;
++        return self;
++    }
++
++    fn setField(self: *Geometry, name: []const u8, value: []const u8) bool {
++        // The generator emits ints for enum/int params and a decimal float
++        // for everything else, but parse defensively either way: a value
++        // we can't read leaves the neutral default rather than a garbage
++        // warp that would move the pointer somewhere arbitrary.
++        if (std.mem.eql(u8, name, "CRT_GEOM_MODE")) {
++            self.geom_mode = std.fmt.parseInt(u8, value, 10) catch return false;
++            return true;
++        }
++
++        const target: *f64 =
++            if (std.mem.eql(u8, name, "CRT_CURVE_RADIUS")) &self.curve_radius
++            else if (std.mem.eql(u8, name, "CRT_PINCUSHION")) &self.pincushion
++            else if (std.mem.eql(u8, name, "CRT_TRAPEZOID")) &self.trapezoid
++            else if (std.mem.eql(u8, name, "CRT_PARALLELOGRAM")) &self.parallelogram
++            else if (std.mem.eql(u8, name, "CRT_ROTATION")) &self.rotation
++            else if (std.mem.eql(u8, name, "CRT_H_SIZE")) &self.h_size
++            else if (std.mem.eql(u8, name, "CRT_V_SIZE")) &self.v_size
++            else if (std.mem.eql(u8, name, "CRT_H_POS")) &self.h_pos
++            else if (std.mem.eql(u8, name, "CRT_V_POS")) &self.v_pos
++            else if (std.mem.eql(u8, name, "CRT_OVERSCAN")) &self.overscan
++            else return false;
++
++        target.* = std.fmt.parseFloat(f64, value) catch return false;
++        return true;
++    }
++
++    /// Map a screen position to the content position displayed there.
++    ///
++    /// `p` is normalized device coordinates: [-1, 1] on both axes, y up,
++    /// matching the shader's `fragCoord / res * 2.0 - 1.0`. The result is a
++    /// content uv in [0, 1], y up, matching the shader's sampling space.
++    /// Both may fall outside their nominal range -- a point on the bezel
++    /// has no content under it -- and callers decide what that means.
++    ///
++    /// This is a term-for-term port of `warpToContent()` in
++    /// `crt-display.glsl.tmpl`. The transient factors are pinned to their
++    /// settled values: `env.skew` = 0 (sync has locked), `env.hSpan`,
++    /// `env.vSpan` and `env.sizeMul` = 1 (the raster has finished opening),
++    /// `dgWobble` = 0 (no degauss in flight), and `apl` = 0 so HV breathing
++    /// contributes nothing. A pointer that breathed with picture brightness
++    /// would be worse than one that ignores it.
++    pub fn warpToContent(self: Geometry, p_in: [2]f64) [2]f64 {
++        var p = p_in;
++
++        // Raster rotation (yoke rotation).
++        //
++        // Both components read both of the *pre-rotation* coordinates, so
++        // they must be read out before either is written. Assigning a
++        // struct literal straight back into `p` does not do that: result
++        // location semantics build the literal in place, so the second
++        // component would see an already-rotated p[0].
++        if (self.rotation != 0.0) {
++            const rc = @cos(self.rotation);
++            const rs = @sin(self.rotation);
++            const px = p[0];
++            const py = p[1];
++            // GLSL fills a mat2 column by column, so the shader's
++            // `mat2(rc, -rs, rs, rc) * p` is this, not its transpose.
++            p[0] = rc * px + rs * py;
++            p[1] = rc * py - rs * px;
++        }
++
++        // Parallelogram + trapezoid (yoke asymmetry).
++        p[0] += self.parallelogram * p[1];
++        p[0] *= 1.0 + self.trapezoid * p[1];
++
++        // Faceplate curvature (Lottes form). Cylindrical bends the
++        // horizontal only; spherical bends both, and both factors come off
++        // the *pre-warp* p exactly as the GLSL vector expression does.
++        if (self.geom_mode != 0) {
++            const w = 1.0 / @max(self.curve_radius, 1.0);
++            const wx = 0.18 * w;
++            const wy = 0.24 * w;
++            if (self.geom_mode == 1) {
++                p[0] *= 1.0 + wx * p[1] * p[1];
++            } else {
++                // Same hazard as the rotation above: the GLSL is a single
++                // vector expression, so both factors come off the
++                // pre-warp p. Bind them before writing either component.
++                const fx = 1.0 + wx * p[1] * p[1];
++                const fy = 1.0 + wy * p[0] * p[0];
++                p[0] *= fx;
++                p[1] *= fy;
++            }
++        }
++
++        // Pincushion residual.
++        p[0] *= 1.0 + self.pincushion * (p[1] * p[1] - 0.5) * 2.0;
++
++        // Size / position / overscan.
++        const span: [2]f64 = .{
++            @max(self.h_size * (1.0 + self.overscan), 1e-4),
++            @max(self.v_size * (1.0 + self.overscan), 1e-4),
++        };
++        p[0] /= span[0];
++        p[1] /= span[1];
++        p[0] -= self.h_pos * 2.0;
++        p[1] -= self.v_pos * 2.0;
++
++        return .{ p[0] * 0.5 + 0.5, p[1] * 0.5 + 0.5 };
++    }
++
++    /// Map a pointer position in surface pixels to the surface pixel whose
++    /// content the user is pointing at.
++    ///
++    /// Input and output are both y-down from the top-left, which is what
++    /// the windowing system reports and what the grid conversion expects;
++    /// the y flips into and out of the shader's y-up space happen here.
++    ///
++    /// The result is clamped to the surface. A click on the bezel -- past
++    /// the edge of the picture, which a curved tube always has -- resolves
++    /// to the nearest real cell instead of wrapping to the far side.
++    pub fn mapSurfacePos(
++        self: Geometry,
++        xpos: f64,
++        ypos: f64,
++        width: f64,
++        height: f64,
++    ) struct { x: f64, y: f64 } {
++        if (self.isIdentity() or width <= 0 or height <= 0) {
++            return .{ .x = xpos, .y = ypos };
++        }
++
++        // Surface pixels (y down) -> NDC (y up).
++        const p: [2]f64 = .{
++            (xpos / width) * 2.0 - 1.0,
++            1.0 - (ypos / height) * 2.0,
++        };
++
++        const uv = self.warpToContent(p);
++
++        // Content uv (y up) -> surface pixels (y down).
++        return .{
++            .x = std.math.clamp(uv[0] * width, 0.0, width),
++            .y = std.math.clamp((1.0 - uv[1]) * height, 0.0, height),
++        };
++    }
++};
++
++test "identity geometry leaves positions untouched" {
++    const g: Geometry = .identity;
++    try std.testing.expect(g.isIdentity());
++
++    const r = g.mapSurfacePos(123.0, 456.0, 1920.0, 1080.0);
++    try std.testing.expectEqual(@as(f64, 123.0), r.x);
++    try std.testing.expectEqual(@as(f64, 456.0), r.y);
++}
++
++test "a shader with no CRT defines parses as identity" {
++    const src =
++        \\#version 430 core
++        \\#define SOME_OTHER_THING 3
++        \\void mainImage(out vec4 c, in vec2 f) { c = vec4(1.0); }
++    ;
++    try std.testing.expect(Geometry.parse(src).isIdentity());
++}
++
++test "parse reads the generated define block" {
++    const src =
++        \\#define CRT_GEOM_MODE 2
++        \\#define CRT_CURVE_RADIUS 3.5
++        \\#define CRT_H_SIZE 1.0
++        \\#define CRT_V_SIZE 1.0
++        \\#define CRT_H_POS 0.0
++        \\#define CRT_V_POS 0.0
++        \\#define CRT_PINCUSHION 0.0
++        \\#define CRT_TRAPEZOID 0.0
++        \\#define CRT_PARALLELOGRAM 0.0
++        \\#define CRT_ROTATION 0.0
++        \\#define CRT_OVERSCAN 0.0
++    ;
++    const g = Geometry.parse(src);
++    try std.testing.expectEqual(@as(u8, 2), g.geom_mode);
++    try std.testing.expectEqual(@as(f64, 3.5), g.curve_radius);
++    try std.testing.expect(!g.isIdentity());
++}
++
++test "the center of the screen is always the center of the content" {
++    // Every term in the warp is either odd or even about the origin, so a
++    // centered, symmetric tube must leave the exact center fixed. If this
++    // fails the mapping has picked up an offset and everything else is
++    // suspect.
++    const g: Geometry = .{ .geom_mode = 2, .curve_radius = 3.5 };
++    const uv = g.warpToContent(.{ 0.0, 0.0 });
++    try std.testing.expectApproxEqAbs(@as(f64, 0.5), uv[0], 1e-12);
++    try std.testing.expectApproxEqAbs(@as(f64, 0.5), uv[1], 1e-12);
++}
++
++test "curvature pushes corners outward, which is what makes them hard to hit" {
++    // A spherical tube magnifies toward the center: the content sampled at
++    // a corner pixel lies *beyond* the content corner. That is precisely
++    // the error the user feels -- the cell they want has been pulled away
++    // from where it is drawn -- so assert its direction, not just that
++    // something changed.
++    const g: Geometry = .{ .geom_mode = 2, .curve_radius = 3.5 };
++
++    const uv = g.warpToContent(.{ 1.0, 1.0 }); // top-right corner
++    try std.testing.expect(uv[0] > 1.0);
++    try std.testing.expect(uv[1] > 1.0);
++
++    // ... and the effect is symmetric about the origin.
++    const uv2 = g.warpToContent(.{ -1.0, -1.0 });
++    try std.testing.expectApproxEqAbs(1.0 - uv[0], uv2[0], 1e-12);
++    try std.testing.expectApproxEqAbs(1.0 - uv[1], uv2[1], 1e-12);
++}
++
++test "a flatter tube warps less than a curved one" {
++    const curved: Geometry = .{ .geom_mode = 2, .curve_radius = 3.5 };
++    const flatter: Geometry = .{ .geom_mode = 2, .curve_radius = 12.0 };
++
++    const a = curved.warpToContent(.{ 0.8, 0.8 });
++    const b = flatter.warpToContent(.{ 0.8, 0.8 });
++    try std.testing.expect(a[0] > b[0]);
++    try std.testing.expect(a[1] > b[1]);
++}
++
++test "cylindrical bends horizontally only" {
++    // A Trinitron's grille cannot curve vertically, so the vertical axis
++    // must come through untouched.
++    const g: Geometry = .{ .geom_mode = 1, .curve_radius = 3.5 };
++    const uv = g.warpToContent(.{ 0.7, 0.7 });
++    try std.testing.expect(uv[0] > 0.85);
++    try std.testing.expectApproxEqAbs(@as(f64, 0.85), uv[1], 1e-12);
++}
++
++test "mapSurfacePos keeps the pointer on the surface" {
++    const g: Geometry = .{ .geom_mode = 2, .curve_radius = 3.5 };
++    const w: f64 = 1920.0;
++    const h: f64 = 1080.0;
++
++    // Corners map outside the content and must clamp, not wrap.
++    for ([_][2]f64{ .{ 0, 0 }, .{ w, 0 }, .{ 0, h }, .{ w, h } }) |c| {
++        const r = g.mapSurfacePos(c[0], c[1], w, h);
++        try std.testing.expect(r.x >= 0.0 and r.x <= w);
++        try std.testing.expect(r.y >= 0.0 and r.y <= h);
++    }
++
++    // The center stays put under the y flips.
++    const mid = g.mapSurfacePos(w / 2.0, h / 2.0, w, h);
++    try std.testing.expectApproxEqAbs(w / 2.0, mid.x, 1e-9);
++    try std.testing.expectApproxEqAbs(h / 2.0, mid.y, 1e-9);
++}
++
++test "overscan and size move the pointer the same way they move the picture" {
++    // Overscan scans the image off the edges: the content under a given
++    // pixel is further out than it would otherwise be.
++    const plain: Geometry = .{ .h_size = 1.0 };
++    const over: Geometry = .{ .overscan = 0.1 };
++    try std.testing.expect(!over.isIdentity());
++
++    const a = plain.warpToContent(.{ 0.5, 0.0 });
++    const b = over.warpToContent(.{ 0.5, 0.0 });
++    try std.testing.expect(b[0] < a[0]);
++}
++
++test "rotation reads both axes before writing either" {
++    // Regression: writing the rotated pair back as a struct literal builds
++    // it in place, so the y term reads an already-rotated x and comes out
++    // scaled by an extra cos(theta). Rotating a point on the +x axis is the
++    // cheapest case that exposes it -- the answer is exactly
++    // (cos t, -sin t) * r, with no cross-contamination. The sign matches the
++    // shader, whose mat2 is column-major.
++    const t: f64 = 0.05;
++    const r: f64 = 0.2;
++    const g: Geometry = .{ .rotation = t };
++
++    // Undo the final *0.5+0.5 to compare against the raw rotation.
++    const uv = g.warpToContent(.{ r, 0.0 });
++    const x = (uv[0] - 0.5) * 2.0;
++    const y = (uv[1] - 0.5) * 2.0;
++
++    try std.testing.expectApproxEqAbs(@cos(t) * r, x, 1e-12);
++    try std.testing.expectApproxEqAbs(-@sin(t) * r, y, 1e-12);
++}
++
++test "rotation preserves length" {
++    // A rotation is rigid. With every other term neutral, the distance from
++    // the origin must survive it -- another way the in-place-write bug shows
++    // up, since the bad y term shortens the vector.
++    const g: Geometry = .{ .rotation = 0.37 };
++    const p: [2]f64 = .{ 0.6, -0.25 };
++
++    const uv = g.warpToContent(p);
++    const x = (uv[0] - 0.5) * 2.0;
++    const y = (uv[1] - 0.5) * 2.0;
++
++    try std.testing.expectApproxEqAbs(
++        @sqrt(p[0] * p[0] + p[1] * p[1]),
++        @sqrt(x * x + y * y),
++        1e-12,
++    );
++}
++
++test "y flip is not doubled" {
++    // A point in the top half of the surface must stay in the top half.
++    // Getting this wrong is silent and total, so pin it.
++    const g: Geometry = .{ .geom_mode = 2, .curve_radius = 3.5 };
++    const r = g.mapSurfacePos(960.0, 100.0, 1920.0, 1080.0);
++    try std.testing.expect(r.y < 540.0);
++}
+diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
+index ff632f64a..36fae3a4c 100644
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -216,6 +216,15 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+         /// Whether or not we have custom shaders.
+         has_custom_shaders: bool = false,
+ 
++        /// Custom shader feedback history (iChannel1) textures.
++        /// Exactly ONE of these exists per renderer — it is owned
++        /// here, NOT duplicated per swap-chain frame — so that all
++        /// in-flight frames share the same history chain. See the
++        /// `FeedbackState` doc comment for why this is required for
++        /// correctness and why sharing is safe without CPU fencing.
++        /// Non-null exactly while custom shaders are active.
++        custom_shader_feedback: ?FeedbackState = null,
++
+         /// Our shader pipelines.
+         shaders: Shaders,
+ 
+@@ -432,11 +441,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+         };
+ 
+         /// State relevant to our custom shaders if we have any.
++        ///
++        /// This is per swap-chain frame (it holds CPU-written
++        /// uniforms). The feedback history textures deliberately do
++        /// NOT live here — they are renderer-level, see FeedbackState.
+         const CustomShaderState = struct {
+-            /// When we have a custom shader state, we maintain a front
+-            /// and back texture which we use as a swap chain to render
+-            /// between when multiple custom shaders are defined.
+-            front_texture: Texture,
++            /// The terminal is rendered into this texture when custom
++            /// shaders are active; it is iChannel0 of the first pass.
+             back_texture: Texture,
+ 
+             /// Shadertoy uses a sampler for accessing the various channel
+@@ -447,34 +458,20 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             /// explicit sampler.
+             ///
+             /// Samplers are immutable and describe sampling properties so
+-            /// we can share the sampler across front/back textures (although
+-            /// we only need it for the source texture at a time, we don't
+-            /// need to "swap" it).
++            /// we can share the sampler across all channel textures.
+             sampler: Sampler,
+ 
+             uniforms: UniformBuffer,
+ 
+             const UniformBuffer = Buffer(shadertoy.Uniforms);
+ 
+-            /// Swap the front and back textures.
+-            pub fn swap(self: *CustomShaderState) void {
+-                std.mem.swap(Texture, &self.front_texture, &self.back_texture);
+-            }
+-
+             pub fn init(api: GraphicsAPI) !CustomShaderState {
+                 // Create a GPU buffer to hold our uniforms.
+                 var uniforms = try UniformBuffer.init(api.uniformBufferOptions(), 1);
+                 errdefer uniforms.deinit();
+ 
+-                // Initialize the front and back textures at 1x1 px, this
+-                // is slightly wasteful but it's only done once so whatever.
+-                const front_texture = try Texture.init(
+-                    api.textureOptions(),
+-                    1,
+-                    1,
+-                    null,
+-                );
+-                errdefer front_texture.deinit();
++                // Initialize the back texture at 1x1 px, this is
++                // slightly wasteful but it's only done once so whatever.
+                 const back_texture = try Texture.init(
+                     api.textureOptions(),
+                     1,
+@@ -487,7 +484,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 errdefer sampler.deinit();
+ 
+                 return .{
+-                    .front_texture = front_texture,
+                     .back_texture = back_texture,
+                     .sampler = sampler,
+                     .uniforms = uniforms,
+@@ -495,7 +491,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             }
+ 
+             pub fn deinit(self: *CustomShaderState) void {
+-                self.front_texture.deinit();
+                 self.back_texture.deinit();
+                 self.sampler.deinit();
+                 self.uniforms.deinit();
+@@ -507,13 +502,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 width: usize,
+                 height: usize,
+             ) !void {
+-                const front_texture = try Texture.init(
+-                    api.textureOptions(),
+-                    @intCast(width),
+-                    @intCast(height),
+-                    null,
+-                );
+-                errdefer front_texture.deinit();
+                 const back_texture = try Texture.init(
+                     api.textureOptions(),
+                     @intCast(width),
+@@ -522,11 +510,163 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 );
+                 errdefer back_texture.deinit();
+ 
+-                self.front_texture.deinit();
+                 self.back_texture.deinit();
+-
+-                self.front_texture = front_texture;
+                 self.back_texture = back_texture;
++
++                // The renderer-level feedback history (and its scratch
++                // target) is lazily recreated at the new size by
++                // ensureHistories on the next frame; persistence content
++                // cannot survive a resize since the texel grid changed.
++            }
++        };
++
++        /// Custom shader feedback history (iChannel1) state.
++        ///
++        /// Exactly ONE of these exists per renderer, owned by `Self`
++        /// and shared by every in-flight frame of the swap chain. It
++        /// must NOT be duplicated per FrameState: feedback semantics
++        /// require pass i of frame N+1 to read pass i's output from
++        /// frame N. With per-frame copies on a swap chain deeper than
++        /// one frame (Metal is 3 deep, `swap_chain_count`), each slot
++        /// would accumulate an independent history and shaders would
++        /// see only every 3rd frame — phosphor decay would run at 1/3
++        /// speed and shader-side state machines would glitch. OpenGL's
++        /// swap chain is 1 deep, so hoisting this out of FrameState is
++        /// behavior-preserving there.
++        ///
++        /// Sharing one set across in-flight frames is safe without any
++        /// CPU-side fencing:
++        ///
++        ///   - These textures are only ever written and read by the
++        ///     GPU. Metal command buffers submitted to a single
++        ///     MTLCommandQueue execute in submission order (and GL
++        ///     commands in issue order), so the pass in frame N+1 that
++        ///     reads a history texture is ordered after the pass in
++        ///     frame N that wrote it. The swap chain's triple buffering
++        ///     exists to protect CPU-written resources (uniform / cell
++        ///     buffers) from being overwritten while the GPU still
++        ///     reads them — those remain per-frame in FrameState;
++        ///     nothing here is written by the CPU after creation.
++        ///   - The CPU-side texture rotation (the std.mem.swap in
++        ///     drawFrame) only relabels which texture handle gets
++        ///     encoded for the NEXT frame; it runs on the single
++        ///     renderer thread, never concurrently.
++        ///   - When a texture is replaced or destroyed (resize, pass
++        ///     count change, shaders disabled) an older in-flight frame
++        ///     may still reference it on the GPU. That is safe: Metal
++        ///     command buffers retain their referenced resources until
++        ///     completion, and GL defers actual deletion of texture
++        ///     storage until issued commands using it complete.
++        const FeedbackState = struct {
++            /// Scratch render target for custom shader passes. After each
++            /// pass this texture is swapped with that pass's history
++            /// texture, so the fresh output becomes the retained history
++            /// and the old history becomes the next scratch target. Uses
++            /// the history (half-float linear) format since it rotates
++            /// through the history slots.
++            front_texture: Texture,
++
++            /// Per-pass feedback history. histories[i] holds pass i's
++            /// output from the previous frame and is bound as iChannel1
++            /// for pass i. Slots are created lazily (zero-initialized so
++            /// the first frame reads black) and retained across custom
++            /// shader hot reloads so persistence effects survive config
++            /// changes.
++            histories: [max_histories]?Texture = @splat(null),
++
++            /// Size the history slots were created at. When this differs
++            /// from the requested size the slots are recreated (blank).
++            history_width: usize = 0,
++            history_height: usize = 0,
++
++            /// Maximum number of chained custom shaders that receive a
++            /// feedback history texture. Chains longer than this fail at
++            /// shader init.
++            pub const max_histories = 16;
++
++            pub fn init(api: GraphicsAPI) !FeedbackState {
++                // Initialize the scratch target at 1x1 px; it is
++                // recreated at the real size by ensureHistories before
++                // it is ever used as a render target.
++                const front_texture = try Texture.init(
++                    api.historyTextureOptions(),
++                    1,
++                    1,
++                    null,
++                );
++                errdefer front_texture.deinit();
++
++                return .{ .front_texture = front_texture };
++            }
++
++            pub fn deinit(self: *FeedbackState) void {
++                self.front_texture.deinit();
++                for (&self.histories) |*slot| if (slot.*) |t| {
++                    t.deinit();
++                    slot.* = null;
++                };
++            }
++
++            /// Ensure history slots 0..count exist at the given size and
++            /// any beyond count are destroyed. Newly created slots are
++            /// zero-filled so shaders read black (no stale VRAM garbage)
++            /// on their first frame. Existing correctly-sized slots keep
++            /// their contents (this is what preserves persistence across
++            /// shader hot reloads).
++            pub fn ensureHistories(
++                self: *FeedbackState,
++                api: GraphicsAPI,
++                alloc: Allocator,
++                count: usize,
++                width: usize,
++                height: usize,
++            ) !void {
++                assert(count <= max_histories);
++
++                const size_changed =
++                    self.history_width != width or
++                    self.history_height != height;
++
++                // The scratch target rotates through the history slots,
++                // so it must be resized alongside them.
++                if (size_changed) {
++                    const front_texture = try Texture.init(
++                        api.historyTextureOptions(),
++                        @intCast(width),
++                        @intCast(height),
++                        null,
++                    );
++                    self.front_texture.deinit();
++                    self.front_texture = front_texture;
++                    self.history_width = width;
++                    self.history_height = height;
++                }
++
++                for (&self.histories, 0..) |*slot, i| {
++                    const want = i < count;
++                    if (want and slot.* != null and !size_changed) continue;
++                    if (slot.*) |t| {
++                        t.deinit();
++                        slot.* = null;
++                    }
++                    if (!want) continue;
++
++                    // Zero-initialize: GL/Metal texture contents are
++                    // undefined on creation, and feedback must start
++                    // from black, not stale memory. Sized for the
++                    // largest per-pixel footprint across backends
++                    // (Metal rgba16float uploads 8 bytes/px; GL reads
++                    // only the 4 bytes/px its transfer format needs).
++                    const zero = try alloc.alloc(u8, width * height * 8);
++                    defer alloc.free(zero);
++                    @memset(zero, 0);
++                    slot.* = try Texture.init(
++                        api.historyTextureOptions(),
++                        @intCast(width),
++                        @intCast(height),
++                        zero,
++                    );
++                }
+             }
+         };
+ 
+@@ -671,6 +811,15 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             );
+             errdefer swap_chain.deinit();
+ 
++            // Custom shader feedback history: a single renderer-level
++            // set shared by all in-flight frames (see FeedbackState).
++            var custom_shader_feedback: ?FeedbackState =
++                if (has_custom_shaders)
++                    try FeedbackState.init(api)
++                else
++                    null;
++            errdefer if (custom_shader_feedback) |*feedback| feedback.deinit();
++
+             // Create the font shaper.
+             var font_shaper = try font.Shaper.init(alloc, .{
+                 .features = options.config.font_features.items,
+@@ -783,6 +932,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 // Graphics API stuff
+                 .api = api,
+                 .swap_chain = swap_chain,
++                .custom_shader_feedback = custom_shader_feedback,
+                 .display_link = display_link,
+             };
+ 
+@@ -804,6 +954,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             if (self.search_matches) |*m| m.arena.deinit();
+             self.swap_chain.deinit();
+ 
++            // The swap chain deinit above waits for all in-flight
++            // draws, so no GPU work references the shared feedback
++            // textures anymore and we can destroy them.
++            if (self.custom_shader_feedback) |*feedback| {
++                feedback.deinit();
++                self.custom_shader_feedback = null;
++            }
++
+             if (DisplayLink != void) {
+                 if (self.display_link) |display_link| {
+                     display_link.stop() catch {};
+@@ -839,7 +997,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             const arena_alloc = arena.allocator();
+ 
+             // Load our custom shaders
+-            const custom_shaders: []const [:0]const u8 = shadertoy.loadFromFiles(
++            const user_shaders: []const [:0]const u8 = shadertoy.loadFromFiles(
+                 arena_alloc,
+                 self.config.custom_shaders,
+                 GraphicsAPI.custom_shader_target,
+@@ -848,7 +1006,32 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 break :err &.{};
+             };
+ 
+-            const has_custom_shaders = custom_shaders.len > 0;
++            const has_custom_shaders = user_shaders.len > 0;
++
++            if (user_shaders.len > FeedbackState.max_histories) {
++                log.err(
++                    "too many custom shaders (max {d}), ignoring all",
++                    .{FeedbackState.max_histories},
++                );
++                return error.TooManyCustomShaders;
++            }
++
++            // When custom shaders are active, every user pass renders to
++            // an offscreen texture that is retained as its feedback
++            // history (iChannel1) for the next frame. The internal
++            // present shader is appended to copy the final pass's output
++            // to the frame target.
++            const custom_shaders: []const [:0]const u8 = shaders: {
++                if (!has_custom_shaders) break :shaders user_shaders;
++                var list: std.ArrayList([:0]const u8) = .empty;
++                try list.appendSlice(arena_alloc, user_shaders);
++                try list.append(arena_alloc, try shadertoy.loadFromSource(
++                    arena_alloc,
++                    shadertoy.present_shader_source,
++                    GraphicsAPI.custom_shader_target,
++                ));
++                break :shaders list.items;
++            };
+ 
+             var shaders = try self.api.initShaders(
+                 self.alloc,
+@@ -981,6 +1164,17 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             // can't be double-freed or used in draw calls.
+             self.swap_chain.deinit();
+             self.shaders.deinit(self.alloc);
++
++            // The GPU context that owns the feedback history textures
++            // is going away, so destroy them too (the swap chain deinit
++            // above waited for in-flight draws). They are lazily
++            // recreated (blank) by drawFrame after the next realize —
++            // the same restart-from-black the per-frame histories had
++            // here before they were hoisted to renderer level.
++            if (self.custom_shader_feedback) |*feedback| {
++                feedback.deinit();
++                self.custom_shader_feedback = null;
++            }
+         }
+ 
+         fn displayLinkCallback(
+@@ -1505,8 +1699,9 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             assert(!self.shaders.defunct);
+ 
+             // If we have custom shaders, make sure we have the
+-            // custom shader state in our frame state, otherwise
+-            // if we have a state but don't need it we remove it.
++            // custom shader state in our frame state and the shared
++            // renderer-level feedback state, otherwise if we have
++            // them but don't need them we remove them.
+             if (self.has_custom_shaders) {
+                 if (frame.custom_shader_state == null) {
+                     frame.custom_shader_state = try .init(self.api);
+@@ -1516,9 +1711,21 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                         surface_size.height,
+                     );
+                 }
+-            } else if (frame.custom_shader_state) |*state| {
+-                state.deinit();
+-                frame.custom_shader_state = null;
++                if (self.custom_shader_feedback == null) {
++                    self.custom_shader_feedback = try .init(self.api);
++                }
++            } else {
++                if (frame.custom_shader_state) |*state| {
++                    state.deinit();
++                    frame.custom_shader_state = null;
++                }
++                if (self.custom_shader_feedback) |*feedback| {
++                    // Older in-flight frames may still reference these
++                    // textures on the GPU; releasing them here is safe
++                    // (see FeedbackState).
++                    feedback.deinit();
++                    self.custom_shader_feedback = null;
++                }
+             }
+ 
+             // If our stored size doesn't match the
+@@ -1694,29 +1901,88 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 // Sync our uniforms.
+                 try state.uniforms.sync(&.{self.custom_shader_uniforms});
+ 
+-                for (self.shaders.post_pipelines, 0..) |pipeline, i| {
+-                    defer state.swap();
++                // The feedback history is renderer-level — one set
++                // shared by every in-flight frame (see FeedbackState).
++                // It is guaranteed non-null here: it is created above
++                // whenever custom shaders are active. GPU passes from
++                // consecutive frames that write then read these
++                // textures are ordered by command submission order, so
++                // no CPU-side synchronization is needed.
++                const feedback = &self.custom_shader_feedback.?;
+ 
+-                    var pass = frame_ctx.renderPass(&.{.{
+-                        .target = if (i < self.shaders.post_pipelines.len - 1)
+-                            .{ .texture = state.front_texture }
+-                        else
+-                            .{ .target = frame.target },
+-                        .clear_color = .{ 0.0, 0.0, 0.0, 0.0 },
+-                    }});
+-                    defer pass.complete();
++                // The last pipeline is always the internal present pass
++                // appended by initShaders; everything before it is a
++                // user shader that gets a feedback history texture.
++                const pipelines = self.shaders.post_pipelines;
++                assert(pipelines.len >= 2);
++                const n_user = pipelines.len - 1;
+ 
+-                    pass.step(.{
+-                        .pipeline = pipeline,
+-                        .uniforms = state.uniforms.buffer,
+-                        .textures = &.{state.back_texture},
+-                        .samplers = &.{state.sampler},
+-                        .draw = .{
+-                            .type = .triangle,
+-                            .vertex_count = 3,
+-                        },
+-                    });
++                try feedback.ensureHistories(
++                    self.api,
++                    self.alloc,
++                    n_user,
++                    self.size.screen.width,
++                    self.size.screen.height,
++                );
++
++                // Chain input: the terminal texture for the first pass,
++                // then each pass's fresh output for the next.
++                var chain_in: Texture = state.back_texture;
++                for (pipelines[0..n_user], 0..) |pipeline, i| {
++                    {
++                        var pass = frame_ctx.renderPass(&.{.{
++                            .target = .{ .texture = feedback.front_texture },
++                            .clear_color = .{ 0.0, 0.0, 0.0, 0.0 },
++                        }});
++                        defer pass.complete();
++
++                        pass.step(.{
++                            .pipeline = pipeline,
++                            .uniforms = state.uniforms.buffer,
++                            .textures = &.{
++                                chain_in,
++                                feedback.histories[i].?,
++                            },
++                            .samplers = &.{
++                                state.sampler,
++                                state.sampler,
++                            },
++                            .draw = .{
++                                .type = .triangle,
++                                .vertex_count = 3,
++                            },
++                        });
++                    }
++
++                    // Retain this pass's output as its feedback history
++                    // for the next frame; the old history becomes the
++                    // new scratch target (its contents were already
++                    // consumed as iChannel1 above).
++                    std.mem.swap(
++                        Texture,
++                        &feedback.front_texture,
++                        &feedback.histories[i].?,
++                    );
++                    chain_in = feedback.histories[i].?;
+                 }
++
++                // Present the final pass's output to the frame target.
++                var pass = frame_ctx.renderPass(&.{.{
++                    .target = .{ .target = frame.target },
++                    .clear_color = .{ 0.0, 0.0, 0.0, 0.0 },
++                }});
++                defer pass.complete();
++
++                pass.step(.{
++                    .pipeline = pipelines[n_user],
++                    .uniforms = state.uniforms.buffer,
++                    .textures = &.{chain_in},
++                    .samplers = &.{state.sampler},
++                    .draw = .{
++                        .type = .triangle,
++                        .vertex_count = 3,
++                    },
++                });
+             }
+         }
+ 
+@@ -2136,6 +2402,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 1,
+                 0,
+             };
++            // iChannel1 is the per-pass feedback history texture, which
++            // is always window-sized.
++            uniforms.channel_resolution[1] = .{
++                @floatFromInt(screen.width),
++                @floatFromInt(screen.height),
++                1,
++                0,
++            };
+ 
+             if (self.cells.getCursorGlyph()) |cursor| {
+                 const cursor_width: f32 = @floatFromInt(cursor.glyph_size[0]);
+diff --git a/src/renderer/metal/post_pipeline_format.zig b/src/renderer/metal/post_pipeline_format.zig
+new file mode 100644
+index 000000000..2505e727d
+--- /dev/null
++++ b/src/renderer/metal/post_pipeline_format.zig
+@@ -0,0 +1,36 @@
++const std = @import("std");
++const mtl = @import("api.zig");
++
++/// Select the attachment format for one pipeline in the custom-shader chain.
++/// User passes render to the feedback scratch texture; the final internally
++/// appended present pass renders to the drawable target.
++pub fn select(
++    shader_index: usize,
++    shader_count: usize,
++    target_pixel_format: mtl.MTLPixelFormat,
++    intermediate_pixel_format: mtl.MTLPixelFormat,
++) mtl.MTLPixelFormat {
++    std.debug.assert(shader_index < shader_count);
++    return if (shader_index == shader_count - 1)
++        target_pixel_format
++    else
++        intermediate_pixel_format;
++}
++
++test "post pipeline formats match intermediate and target attachments" {
++    const target: mtl.MTLPixelFormat = .bgra8unorm;
++    const intermediate: mtl.MTLPixelFormat = .rgba16float;
++
++    try std.testing.expectEqual(
++        intermediate,
++        select(0, 3, target, intermediate),
++    );
++    try std.testing.expectEqual(
++        intermediate,
++        select(1, 3, target, intermediate),
++    );
++    try std.testing.expectEqual(
++        target,
++        select(2, 3, target, intermediate),
++    );
++}
+diff --git a/src/renderer/metal/shaders.zig b/src/renderer/metal/shaders.zig
+index 0be023572..9328671f2 100644
+--- a/src/renderer/metal/shaders.zig
++++ b/src/renderer/metal/shaders.zig
+@@ -6,6 +6,7 @@ const math = @import("../../math.zig");
+ 
+ const mtl = @import("api.zig");
+ const Pipeline = @import("Pipeline.zig");
++const postPipelinePixelFormat = @import("post_pipeline_format.zig").select;
+ 
+ const log = std.log.scoped(.metal);
+ 
+@@ -120,6 +121,7 @@ pub const Shaders = struct {
+         device: objc.Object,
+         post_shaders: []const [:0]const u8,
+         pixel_format: mtl.MTLPixelFormat,
++        post_intermediate_format: mtl.MTLPixelFormat,
+     ) !Shaders {
+         const library = try initLibrary(device);
+         errdefer library.msgSend(void, objc.sel("release"), .{});
+@@ -149,6 +151,7 @@ pub const Shaders = struct {
+             library,
+             post_shaders,
+             pixel_format,
++            post_intermediate_format,
+         ) catch |err| err: {
+             // If an error happens while building postprocess shaders we
+             // want to just not use any postprocess shaders since we don't
+@@ -367,6 +370,7 @@ fn initPostPipelines(
+     library: objc.Object,
+     shaders: []const [:0]const u8,
+     pixel_format: mtl.MTLPixelFormat,
++    intermediate_format: mtl.MTLPixelFormat,
+ ) ![]const Pipeline {
+     // If we have no shaders, do nothing.
+     if (shaders.len == 0) return &.{};
+@@ -385,12 +389,23 @@ fn initPostPipelines(
+ 
+     // Build each shader. Note we don't use "0.." to build our index
+     // because we need to keep track of our length to clean up above.
++    //
++    // Every pipeline except the last renders into an offscreen feedback
++    // texture (see historyTextureOptions), so its attachment format must
++    // match that texture, not the drawable. Only the final (internal
++    // present) pipeline targets the drawable's pixel format. A mismatch
++    // here is undefined behavior in Metal and silently renders garbage.
+     for (shaders) |source| {
+         pipelines[i] = try initPostPipeline(
+             device,
+             library,
+             source,
+-            pixel_format,
++            postPipelinePixelFormat(
++                i,
++                shaders.len,
++                pixel_format,
++                intermediate_format,
++            ),
+         );
+         i += 1;
+     }
+@@ -405,6 +420,20 @@ fn initPostPipeline(
+     data: [:0]const u8,
+     pixel_format: mtl.MTLPixelFormat,
+ ) !Pipeline {
++    // Metal defaults to fast math for source-compiled libraries. Custom
++    // shaders are also supported by the OpenGL renderer, where the same GLSL
++    // is the behavioral reference. Disable reassociation and relaxed IEEE
++    // behavior here so feedback decay, threshold crossings, and sparse
++    // optical kernels do not drift or shimmer differently on Metal.
++    const compile_options = options: {
++        const Class = objc.getClass("MTLCompileOptions").?;
++        const id_alloc = Class.msgSend(objc.Object, objc.sel("alloc"), .{});
++        const id_init = id_alloc.msgSend(objc.Object, objc.sel("init"), .{});
++        break :options id_init;
++    };
++    defer compile_options.release();
++    compile_options.setProperty("fastMathEnabled", false);
++
+     // Create our library which has the shader source
+     const post_library = library: {
+         const source = try macos.foundation.String.createWithBytes(
+@@ -418,7 +447,7 @@ fn initPostPipeline(
+         const post_library = device.msgSend(
+             objc.Object,
+             objc.sel("newLibraryWithSource:options:error:"),
+-            .{ source, @as(?*anyopaque, null), &err },
++            .{ source, compile_options, &err },
+         );
+         try checkError(err);
+         errdefer post_library.msgSend(void, objc.sel("release"), .{});
+diff --git a/src/renderer/shaders/shadertoy_prefix.glsl b/src/renderer/shaders/shadertoy_prefix.glsl
+index 4b6d091b8..dc44b8e6f 100644
+--- a/src/renderer/shaders/shadertoy_prefix.glsl
++++ b/src/renderer/shaders/shadertoy_prefix.glsl
+@@ -38,8 +38,13 @@ layout(binding = 1, std140) uniform Globals {
+ 
+ layout(binding = 0) uniform sampler2D iChannel0;
+ 
++// Feedback history: this shader's own output from the previous frame.
++// RGBA16F (linear light). Zeroed on creation/resize, retained across
++// custom-shader hot reloads. Enables persistence effects (phosphor
++// decay, burn-in accumulation, motion trails).
++layout(binding = 1) uniform sampler2D iChannel1;
++
+ // These are unused currently by Ghostty:
+-// layout(binding = 1) uniform sampler2D iChannel1;
+ // layout(binding = 2) uniform sampler2D iChannel2;
+ // layout(binding = 3) uniform sampler2D iChannel3;
+ 
+diff --git a/src/renderer/shaders/shadertoy_present.glsl b/src/renderer/shaders/shadertoy_present.glsl
+new file mode 100644
+index 000000000..705daa681
+--- /dev/null
++++ b/src/renderer/shaders/shadertoy_present.glsl
+@@ -0,0 +1,11 @@
++// Internal passthrough "present" shader.
++//
++// When custom shaders are active, every user pass renders into an
++// offscreen history texture (so that it can be fed back to that same
++// shader as iChannel1 on the next frame). That means the final user
++// pass no longer renders directly to the frame target; this shader is
++// appended to the pipeline list to copy the last pass's output to the
++// frame target. It is not user-configurable and never sees iChannel1.
++void mainImage(out vec4 fragColor, in vec2 fragCoord) {
++    fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
++}
+diff --git a/src/renderer/shaders/test_shadertoy_feedback.glsl b/src/renderer/shaders/test_shadertoy_feedback.glsl
+new file mode 100644
+index 000000000..230629bfa
+--- /dev/null
++++ b/src/renderer/shaders/test_shadertoy_feedback.glsl
+@@ -0,0 +1,11 @@
++// Test shader exercising the iChannel1 feedback history texture:
++// exponential phosphor-style decay of the previous frame's output
++// combined with the current terminal content.
++void mainImage(out vec4 fragColor, in vec2 fragCoord) {
++    vec2 uv = fragCoord.xy / iResolution.xy;
++    vec4 current = texture(iChannel0, uv);
++    vec4 history = texture(iChannel1, uv);
++    float dt = clamp(iTimeDelta, 0.0, 0.1);
++    vec3 decayed = history.rgb * exp(-dt / 0.05);
++    fragColor = vec4(max(current.rgb, decayed), current.a);
++}
+diff --git a/src/renderer/shadertoy.zig b/src/renderer/shadertoy.zig
+index 556c28293..aabf1af2d 100644
+--- a/src/renderer/shadertoy.zig
++++ b/src/renderer/shadertoy.zig
+@@ -97,6 +97,26 @@ pub fn loadFromFile(
+         );
+     };
+ 
++    return try loadFromSource(alloc_gpa, src, target);
++}
++
++/// The internal present shader appended to the custom shader pipeline
++/// list so that the final user pass can render into its feedback history
++/// texture instead of the frame target. Compiled through the exact same
++/// pipeline as user shaders.
++pub const present_shader_source = @embedFile("shaders/shadertoy_present.glsl");
++
++/// Convert Shadertoy shader source to the target language ready to be
++/// used with renderers.
++pub fn loadFromSource(
++    alloc_gpa: Allocator,
++    src: []const u8,
++    target: Target,
++) ![:0]const u8 {
++    var arena = ArenaAllocator.init(alloc_gpa);
++    defer arena.deinit();
++    const alloc = arena.allocator();
++
+     // Convert to full GLSL
+     const glsl: [:0]const u8 = glsl: {
+         var stream: std.Io.Writer.Allocating = .init(alloc);
+@@ -112,8 +132,7 @@ pub fn loadFromFile(
+         defer errlog.deinit();
+         spirvFromGlsl(&stream.writer, &errlog, glsl) catch |err| {
+             if (errlog.info.len > 0 or errlog.debug.len > 0) {
+-                log.warn("spirv error path={s} info={s} debug={s}", .{
+-                    path,
++                log.warn("spirv error info={s} debug={s}", .{
+                     errlog.info,
+                     errlog.debug,
+                 });
+@@ -422,6 +441,63 @@ test "shadertoy to glsl" {
+     // log.warn("glsl={s}", .{glsl});
+ }
+ 
++test "shadertoy feedback iChannel1 to glsl" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++
++    // A shader sampling the feedback history texture must compile
++    // through the full glslang -> SPIR-V -> GLSL pipeline, and the
++    // sampler must survive into the final GLSL.
++    const src = try testGlslZ(alloc, test_feedback);
++    defer alloc.free(src);
++
++    var buf: std.Io.Writer.Allocating = .init(alloc);
++    defer buf.deinit();
++    try spirvFromGlsl(&buf.writer, null, src);
++
++    var spvlist: std.ArrayListAligned(u8, .of(u32)) = .empty;
++    defer spvlist.deinit(alloc);
++    try spvlist.appendSlice(alloc, buf.written());
++
++    const glsl = try glslFromSpv(alloc, spvlist.items);
++    defer alloc.free(glsl);
++
++    try testing.expect(std.mem.indexOf(u8, glsl, "iChannel1") != null);
++}
++
++test "shadertoy feedback iChannel1 to msl" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++
++    const src = try testGlslZ(alloc, test_feedback);
++    defer alloc.free(src);
++
++    var buf: std.Io.Writer.Allocating = .init(alloc);
++    defer buf.deinit();
++    try spirvFromGlsl(&buf.writer, null, src);
++
++    var spvlist: std.ArrayListAligned(u8, .of(u32)) = .empty;
++    defer spvlist.deinit(alloc);
++    try spvlist.appendSlice(alloc, buf.written());
++
++    const msl = try mslFromSpv(alloc, spvlist.items);
++    defer alloc.free(msl);
++
++    try testing.expect(std.mem.indexOf(u8, msl, "iChannel1") != null);
++}
++
++test "internal present shader compiles for both targets" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++
++    inline for (.{ Target.glsl, Target.msl }) |target| {
++        const out = try loadFromSource(alloc, present_shader_source, target);
++        defer alloc.free(out);
++        try testing.expect(out.len > 0);
++    }
++}
++
+ const test_crt = @embedFile("shaders/test_shadertoy_crt.glsl");
+ const test_invalid = @embedFile("shaders/test_shadertoy_invalid.glsl");
+ const test_focus = @embedFile("shaders/test_shadertoy_focus.glsl");
++const test_feedback = @embedFile("shaders/test_shadertoy_feedback.glsl");
+-- 
+2.56.1
+
