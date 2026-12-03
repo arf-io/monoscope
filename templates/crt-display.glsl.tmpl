@@ -483,7 +483,9 @@ vec3 scanSample(vec2 cuv, float focusMul, float cornerSoft) {
 
     vec3 acc = vec3(0.0);
 
-    for (int line = 0; line < 2; line++) {
+    // Four lines: a bloomed beam reaches past its nearest neighbours, and
+    // leaving those out dims flat white by up to 23%.
+    for (int line = -1; line < 3; line++) {
         float ly = y0 + float(line);
         float lineV = (ly + 0.5) / lines;
         // Smoothly fade scanlines at content edges instead of hard clipping.

@@ -287,7 +287,7 @@ float3 scanSample(thread const float2& cuv, thread const float& focusMul, thread
     float dR = (-convPx) * pxU;
     float dB = convPx * pxU;
     float3 acc = float3(0.0);
-    for (int line = 0; line < 2; line++)
+    for (int line = -1; line < 3; line++)
     {
         float ly = y0 + float(line);
         float lineV = (ly + 0.5) / lines;
@@ -358,17 +358,17 @@ float angleDelta(thread const float& a, thread const float& b)
 static inline __attribute__((always_inline))
 float3 radarInstrumentLight(thread const float2& cuv, thread const float2& pFace, constant GhostCrtUniforms& gcu)
 {
-    bool _1035 = gcu.crt_radar_overlay <= 0.0;
-    bool _1042;
-    if (_1035)
+    bool _1036 = gcu.crt_radar_overlay <= 0.0;
+    bool _1043;
+    if (_1036)
     {
-        _1042 = gcu.crt_radar_sweep <= 0.0;
+        _1043 = gcu.crt_radar_sweep <= 0.0;
     }
     else
     {
-        _1042 = _1035;
+        _1043 = _1036;
     }
-    if (_1042)
+    if (_1043)
     {
         return float3(0.0);
     }
@@ -446,17 +446,17 @@ float staticOpticalNoise(thread const float2& p)
 static inline __attribute__((always_inline))
 float3 glassGlow(thread const float2& cuv, thread float& g_shiftY, constant GhostCrtUniforms& gcu, texture2d<float> previousPassTexture, sampler previousPassTextureSmplr)
 {
-    bool _1332 = gcu.crt_halation <= 0.0;
-    bool _1339;
-    if (_1332)
+    bool _1333 = gcu.crt_halation <= 0.0;
+    bool _1340;
+    if (_1333)
     {
-        _1339 = gcu.crt_diffusion <= 0.0;
+        _1340 = gcu.crt_diffusion <= 0.0;
     }
     else
     {
-        _1339 = _1332;
+        _1340 = _1333;
     }
-    if (_1339)
+    if (_1340)
     {
         return float3(0.0);
     }
@@ -494,8 +494,8 @@ float3 collapseSpill(thread const float2& pFace, constant GhostCrtUniforms& gcu,
         float u = float(i) / 21.0;
         float2 d = float2((pFace.x - (2.0 * u)) * aspect, pFace.y) / float2(0.070000000298023223876953125);
         float2 param = float2(0.5 + u, 0.5);
-        float4 _1305 = stateAt(param, gcu, previousPassTexture, previousPassTextureSmplr);
-        acc += (_1305.xyz / float3(1.0 + (dot(d, d) * dot(d, d))));
+        float4 _1306 = stateAt(param, gcu, previousPassTexture, previousPassTextureSmplr);
+        acc += (_1306.xyz / float3(1.0 + (dot(d, d) * dot(d, d))));
     }
     return acc * (0.0199999995529651641845703125 + (0.25 * gcu.crt_halation));
 }
@@ -504,16 +504,16 @@ static inline __attribute__((always_inline))
 float3 whitePoint(thread const float3& c, constant GhostCrtUniforms& gcu)
 {
     float t = fast::clamp((gcu.crt_color_temp - 6500.0) / 2800.0, -1.0, 1.0);
-    float3 _1640;
+    float3 _1641;
     if (t >= 0.0)
     {
-        _1640 = mix(float3(1.0), float3(0.882000029087066650390625, 0.954999983310699462890625, 1.17999994754791259765625), float3(t));
+        _1641 = mix(float3(1.0), float3(0.882000029087066650390625, 0.954999983310699462890625, 1.17999994754791259765625), float3(t));
     }
     else
     {
-        _1640 = mix(float3(1.0), float3(1.1150000095367431640625, 1.0099999904632568359375, 0.8450000286102294921875), float3(-t));
+        _1641 = mix(float3(1.0), float3(1.1150000095367431640625, 1.0099999904632568359375, 0.8450000286102294921875), float3(-t));
     }
-    float3 gains = _1640;
+    float3 gains = _1641;
     return c * gains;
 }
 
@@ -608,8 +608,8 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     PowerEnv param_5 = env;
     float param_6 = apl;
     float param_7 = dgWobble;
-    float2 _1734 = warpToContent(param_4, param_5, param_6, param_7, gcu);
-    float2 cuv = _1734;
+    float2 _1735 = warpToContent(param_4, param_5, param_6, param_7, gcu);
+    float2 cuv = _1735;
     if (gcu.crt_emi_wobble > 0.0)
     {
         cuv.x += (((gcu.crt_emi_wobble * 0.00120000005699694156646728515625) * sin((cuv.y * 19.0) + (gcu.iTime * 61.700000762939453125))) * (0.60000002384185791015625 + (0.4000000059604644775390625 * sin(gcu.iTime * 0.730000019073486328125))));
@@ -619,44 +619,44 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     {
         float param_8 = cuv.y;
         float param_9 = env.roll;
-        float _1779 = vHoldRoll(param_8, param_9, gcu);
+        float _1780 = vHoldRoll(param_8, param_9, gcu);
         cuv.y = param_8;
-        syncShade = _1779;
+        syncShade = _1780;
         float param_10 = cuv.x;
         float param_11 = cuv.y;
-        float _1788 = hHoldTear(param_10, param_11, gcu);
+        float _1789 = hHoldTear(param_10, param_11, gcu);
         cuv.x = param_10;
-        syncShade *= _1788;
+        syncShade *= _1789;
     }
-    bool _1795 = cuv.x < 0.0;
-    bool _1802;
-    if (!_1795)
+    bool _1796 = cuv.x < 0.0;
+    bool _1803;
+    if (!_1796)
     {
-        _1802 = cuv.x > 1.0;
+        _1803 = cuv.x > 1.0;
     }
     else
     {
-        _1802 = _1795;
+        _1803 = _1796;
     }
-    bool _1809;
-    if (!_1802)
+    bool _1810;
+    if (!_1803)
     {
-        _1809 = cuv.y < 0.0;
+        _1810 = cuv.y < 0.0;
     }
     else
     {
-        _1809 = _1802;
+        _1810 = _1803;
     }
-    bool _1816;
-    if (!_1809)
+    bool _1817;
+    if (!_1810)
     {
-        _1816 = cuv.y > 1.0;
+        _1817 = cuv.y > 1.0;
     }
     else
     {
-        _1816 = _1809;
+        _1817 = _1810;
     }
-    if (_1816)
+    if (_1817)
     {
         fragColor = float4(float3(0.0035000001080334186553955078125 * (1.0 - gcu.crt_glass_tint)), 1.0);
         return;
@@ -683,11 +683,11 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     {
         float2 sw = float2((dgWobble * 0.0040000001899898052215576171875) * sin((gcu.iTime * 53.0) + (cuv.y * 9.0)), 0.0);
         float2 param_20 = cuv + sw;
-        float4 _1913 = stateAt(param_20, gcu, previousPassTexture, previousPassTextureSmplr);
-        light.x = mix(light.x, _1913.x, 0.60000002384185791015625);
+        float4 _1914 = stateAt(param_20, gcu, previousPassTexture, previousPassTextureSmplr);
+        light.x = mix(light.x, _1914.x, 0.60000002384185791015625);
         float2 param_21 = cuv - sw;
-        float4 _1923 = stateAt(param_21, gcu, previousPassTexture, previousPassTextureSmplr);
-        light.z = mix(light.z, _1923.z, 0.60000002384185791015625);
+        float4 _1924 = stateAt(param_21, gcu, previousPassTexture, previousPassTextureSmplr);
+        light.z = mix(light.z, _1924.z, 0.60000002384185791015625);
     }
     float2 param_22 = cuv;
     float3 glow = glassGlow(param_22, g_shiftY, gcu, previousPassTexture, previousPassTextureSmplr);
@@ -696,8 +696,8 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
         float closed = 1.0 - smoothstep(0.3499999940395355224609375, 0.949999988079071044921875, env.offSpan);
         float inside = 1.0 - smoothstep(env.offSpan, env.offSpan + 0.0599999986588954925537109375, abs(pFace.y));
         float2 param_23 = cuv;
-        float4 _1956 = stateAt(param_23, gcu, previousPassTexture, previousPassTextureSmplr);
-        light = mix(light, _1956.xyz, float3(closed * inside));
+        float4 _1957 = stateAt(param_23, gcu, previousPassTexture, previousPassTextureSmplr);
+        light = mix(light, _1957.xyz, float3(closed * inside));
         float2 param_24 = pFace;
         glow = mix(glow, collapseSpill(param_24, gcu, previousPassTexture, previousPassTextureSmplr), float3(1.0 - smoothstep(0.100000001490116119384765625, 0.4000000059604644775390625, env.offSpan)));
     }
@@ -729,8 +729,8 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
         light *= (1.0 + ((gcu.crt_noise * 2.0) * (n - 0.5)));
     }
     float2 param_27 = float2(cuv.x, cuv.y - g_shiftY);
-    float4 _2133 = stateAt(param_27, gcu, previousPassTexture, previousPassTextureSmplr);
-    float dose = _2133.w;
+    float4 _2134 = stateAt(param_27, gcu, previousPassTexture, previousPassTextureSmplr);
+    float dose = _2134.w;
     float2 param_28 = cuv;
     float param_29 = dose;
     light *= burnEfficiency(param_28, param_29, gcu);
@@ -771,10 +771,10 @@ fragment monoscope_crt_display_out monoscope_crt_display(constant GhostCrtUnifor
     float3 linear = fast::clamp(out.FragColor.xyz, float3(0.0), float3(1.0));
     float3 lo = linear * 12.9200000762939453125;
     float3 hi = (powr(linear, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875);
-    float3 _2298 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
-    out.FragColor.x = _2298.x;
-    out.FragColor.y = _2298.y;
-    out.FragColor.z = _2298.z;
+    float3 _2299 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
+    out.FragColor.x = _2299.x;
+    out.FragColor.y = _2299.y;
+    out.FragColor.z = _2299.z;
     out.FragColor.w = 1.0;
     return out;
 }

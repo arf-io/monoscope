@@ -277,41 +277,41 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     PowerEnv param_5 = env;
     float param_6 = apl;
     float param_7 = dgWobble;
-    float2 _1635 = warpToContent(param_4, param_5, param_6, param_7, gcu);
-    float2 cuvV = _1635;
+    float2 _1636 = warpToContent(param_4, param_5, param_6, param_7, gcu);
+    float2 cuvV = _1636;
     if (gcu.crt_emi_wobble > 0.0)
     {
         cuvV.x += (((gcu.crt_emi_wobble * 0.00120000005699694156646728515625) * sin((cuvV.y * 19.0) + (gcu.iTime * 61.700000762939453125))) * (0.60000002384185791015625 + (0.4000000059604644775390625 * sin(gcu.iTime * 0.730000019073486328125))));
     }
-    bool _1671 = cuvV.x < 0.0;
-    bool _1678;
-    if (!_1671)
+    bool _1672 = cuvV.x < 0.0;
+    bool _1679;
+    if (!_1672)
     {
-        _1678 = cuvV.x > 1.0;
+        _1679 = cuvV.x > 1.0;
     }
     else
     {
-        _1678 = _1671;
+        _1679 = _1672;
     }
-    bool _1685;
-    if (!_1678)
+    bool _1686;
+    if (!_1679)
     {
-        _1685 = cuvV.y < 0.0;
+        _1686 = cuvV.y < 0.0;
     }
     else
     {
-        _1685 = _1678;
+        _1686 = _1679;
     }
-    bool _1692;
-    if (!_1685)
+    bool _1693;
+    if (!_1686)
     {
-        _1692 = cuvV.y > 1.0;
+        _1693 = cuvV.y > 1.0;
     }
     else
     {
-        _1692 = _1685;
+        _1693 = _1686;
     }
-    if (_1692)
+    if (_1693)
     {
         fragColor = float4(float3(0.0035000001080334186553955078125 * (1.0 - gcu.crt_glass_tint)), 1.0);
         return;
@@ -332,8 +332,8 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
             float2 d = float2(float(x), float(y));
             float w = exp(((-0.5) * dot(d, d)) / (coreSig * coreSig));
             float2 param_8 = cuvV + (d * pxV);
-            float4 _1783 = stateAt(param_8, gcu, previousPassTexture, previousPassTextureSmplr);
-            float4 s = _1783;
+            float4 _1784 = stateAt(param_8, gcu, previousPassTexture, previousPassTextureSmplr);
+            float4 s = _1784;
             core += (s.xyz * w);
             coreG += (s.y * w);
             wc += w;
@@ -342,8 +342,8 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     core /= float3(fast::max(wc, 9.9999997473787516355514526367188e-05));
     coreG /= fast::max(wc, 9.9999997473787516355514526367188e-05);
     float2 param_9 = cuvV;
-    float4 _1815 = stateAt(param_9, gcu, previousPassTexture, previousPassTextureSmplr);
-    float doseV = _1815.w;
+    float4 _1816 = stateAt(param_9, gcu, previousPassTexture, previousPassTextureSmplr);
+    float doseV = _1816.w;
     float3 halo = float3(0.0);
     float haloW = 0.0;
     float2 param_10 = fragCoord / float2(8.0);
@@ -360,8 +360,8 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
             float wgt = exp(((-2.0) * rr) * rr);
             float2 d_1 = (float2(cos(a), sin(a)) * rad) / res;
             float2 param_11 = cuvV + d_1;
-            float4 _1909 = stateAt(param_11, gcu, previousPassTexture, previousPassTextureSmplr);
-            halo += (_1909.xyz * wgt);
+            float4 _1910 = stateAt(param_11, gcu, previousPassTexture, previousPassTextureSmplr);
+            halo += (_1910.xyz * wgt);
             haloW += wgt;
         }
     }
@@ -410,10 +410,10 @@ fragment monoscope_crt_display_out monoscope_crt_display(constant GhostCrtUnifor
     float3 linear = fast::clamp(out.FragColor.xyz, float3(0.0), float3(1.0));
     float3 lo = linear * 12.9200000762939453125;
     float3 hi = (powr(linear, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875);
-    float3 _2596 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
-    out.FragColor.x = _2596.x;
-    out.FragColor.y = _2596.y;
-    out.FragColor.z = _2596.z;
+    float3 _2597 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
+    out.FragColor.x = _2597.x;
+    out.FragColor.y = _2597.y;
+    out.FragColor.z = _2597.z;
     out.FragColor.w = 1.0;
     return out;
 }

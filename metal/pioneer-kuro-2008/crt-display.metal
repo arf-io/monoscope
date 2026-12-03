@@ -158,7 +158,7 @@ struct GhostCrtUniforms
     float crt_pdp_black_floor;
 };
 
-constant spvUnsafeArray<float, 16> _1928 = spvUnsafeArray<float, 16>({ 0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0 });
+constant spvUnsafeArray<float, 16> _1929 = spvUnsafeArray<float, 16>({ 0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0 });
 
 struct monoscope_crt_display_out
 {
@@ -245,16 +245,16 @@ static inline __attribute__((always_inline))
 float3 whitePoint(thread const float3& c, constant GhostCrtUniforms& gcu)
 {
     float t = fast::clamp((gcu.crt_color_temp - 6500.0) / 2800.0, -1.0, 1.0);
-    float3 _1718;
+    float3 _1719;
     if (t >= 0.0)
     {
-        _1718 = mix(float3(1.0), float3(0.882000029087066650390625, 0.954999983310699462890625, 1.17999994754791259765625), float3(t));
+        _1719 = mix(float3(1.0), float3(0.882000029087066650390625, 0.954999983310699462890625, 1.17999994754791259765625), float3(t));
     }
     else
     {
-        _1718 = mix(float3(1.0), float3(1.1150000095367431640625, 1.0099999904632568359375, 0.8450000286102294921875), float3(-t));
+        _1719 = mix(float3(1.0), float3(1.1150000095367431640625, 1.0099999904632568359375, 0.8450000286102294921875), float3(-t));
     }
-    float3 gains = _1718;
+    float3 gains = _1719;
     return c * gains;
 }
 
@@ -334,37 +334,37 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     PowerEnv param_5 = env;
     float param_6 = apl;
     float param_7 = 0.0;
-    float2 _1808 = warpToContent(param_4, param_5, param_6, param_7, gcu);
-    float2 cuvP = _1808;
-    bool _1811 = cuvP.x < 0.0;
-    bool _1818;
-    if (!_1811)
+    float2 _1809 = warpToContent(param_4, param_5, param_6, param_7, gcu);
+    float2 cuvP = _1809;
+    bool _1812 = cuvP.x < 0.0;
+    bool _1819;
+    if (!_1812)
     {
-        _1818 = cuvP.x > 1.0;
+        _1819 = cuvP.x > 1.0;
     }
     else
     {
-        _1818 = _1811;
+        _1819 = _1812;
     }
-    bool _1825;
-    if (!_1818)
+    bool _1826;
+    if (!_1819)
     {
-        _1825 = cuvP.y < 0.0;
+        _1826 = cuvP.y < 0.0;
     }
     else
     {
-        _1825 = _1818;
+        _1826 = _1819;
     }
-    bool _1832;
-    if (!_1825)
+    bool _1833;
+    if (!_1826)
     {
-        _1832 = cuvP.y > 1.0;
+        _1833 = cuvP.y > 1.0;
     }
     else
     {
-        _1832 = _1825;
+        _1833 = _1826;
     }
-    if (_1832)
+    if (_1833)
     {
         fragColor = float4(0.00200000009499490261077880859375, 0.00200000009499490261077880859375, 0.00200000009499490261077880859375, 1.0);
         return;
@@ -383,7 +383,7 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
             float cellW = res.x / float(int(gcu.crt_mask_triads));
             float2 cell = floor(fragCoord / float2(fast::max(cellW, 1.0)));
             int bi = int(mod(cell.x + (mod(float(gcu.iFrame / 2), 2.0) * 2.0), 4.0)) + (4 * int(mod(cell.y + mod(float(gcu.iFrame / 4), 2.0), 4.0)));
-            float thresh = (_1928[bi] + 0.5) / 16.0;
+            float thresh = (_1929[bi] + 0.5) / 16.0;
             float lsb = 0.008000000379979610443115234375 * gcu.crt_pdp_dither;
             float q = (floor(lum / lsb) + step(thresh, fract(lum / lsb))) * lsb;
             lightP *= (q / fast::max(lum, 9.9999997473787516355514526367188e-06));
@@ -425,10 +425,10 @@ fragment monoscope_crt_display_out monoscope_crt_display(constant GhostCrtUnifor
     float3 linear = fast::clamp(out.FragColor.xyz, float3(0.0), float3(1.0));
     float3 lo = linear * 12.9200000762939453125;
     float3 hi = (powr(linear, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875);
-    float3 _2635 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
-    out.FragColor.x = _2635.x;
-    out.FragColor.y = _2635.y;
-    out.FragColor.z = _2635.z;
+    float3 _2636 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
+    out.FragColor.x = _2636.x;
+    out.FragColor.y = _2636.y;
+    out.FragColor.z = _2636.z;
     out.FragColor.w = 1.0;
     return out;
 }

@@ -252,37 +252,37 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     PowerEnv param_5 = env;
     float param_6 = apl;
     float param_7 = 0.0;
-    float2 _1634 = warpToContent(param_4, param_5, param_6, param_7, gcu);
-    float2 cuvD = _1634;
-    bool _1637 = cuvD.x < 0.0;
-    bool _1644;
-    if (!_1637)
+    float2 _1635 = warpToContent(param_4, param_5, param_6, param_7, gcu);
+    float2 cuvD = _1635;
+    bool _1638 = cuvD.x < 0.0;
+    bool _1645;
+    if (!_1638)
     {
-        _1644 = cuvD.x > 1.0;
+        _1645 = cuvD.x > 1.0;
     }
     else
     {
-        _1644 = _1637;
+        _1645 = _1638;
     }
-    bool _1651;
-    if (!_1644)
+    bool _1652;
+    if (!_1645)
     {
-        _1651 = cuvD.y < 0.0;
+        _1652 = cuvD.y < 0.0;
     }
     else
     {
-        _1651 = _1644;
+        _1652 = _1645;
     }
-    bool _1658;
-    if (!_1651)
+    bool _1659;
+    if (!_1652)
     {
-        _1658 = cuvD.y > 1.0;
+        _1659 = cuvD.y > 1.0;
     }
     else
     {
-        _1658 = _1651;
+        _1659 = _1652;
     }
-    if (_1658)
+    if (_1659)
     {
         fragColor = float4(float3(0.0035000001080334186553955078125 * (1.0 - gcu.crt_glass_tint)), 1.0);
         return;
@@ -290,23 +290,23 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, thread 
     cuvD.y = fast::max(cuvD.y, 2.5 / res.y);
     float2 px = float2(1.0) / res;
     float2 param_8 = cuvD;
-    float4 _1686 = stateAt(param_8, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1687 = stateAt(param_8, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_9 = cuvD + float2(px.x, 0.0);
-    float4 _1694 = stateAt(param_9, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1695 = stateAt(param_9, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_10 = cuvD - float2(px.x, 0.0);
-    float4 _1703 = stateAt(param_10, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1704 = stateAt(param_10, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_11 = cuvD + float2(0.0, px.y);
-    float4 _1712 = stateAt(param_11, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 _1713 = stateAt(param_11, gcu, previousPassTexture, previousPassTextureSmplr);
     float2 param_12 = cuvD - float2(0.0, px.y);
-    float4 _1721 = stateAt(param_12, gcu, previousPassTexture, previousPassTextureSmplr);
-    float4 s = ((((_1686 * 0.4000000059604644775390625) + (_1694 * 0.1500000059604644775390625)) + (_1703 * 0.1500000059604644775390625)) + (_1712 * 0.1500000059604644775390625)) + (_1721 * 0.1500000059604644775390625);
+    float4 _1722 = stateAt(param_12, gcu, previousPassTexture, previousPassTextureSmplr);
+    float4 s = ((((_1687 * 0.4000000059604644775390625) + (_1695 * 0.1500000059604644775390625)) + (_1704 * 0.1500000059604644775390625)) + (_1713 * 0.1500000059604644775390625)) + (_1722 * 0.1500000059604644775390625);
     float halo = 0.0;
     for (int i = 0; i < 4; i++)
     {
         float a = (float(i) * 1.57079994678497314453125) + 0.785399973392486572265625;
         float2 param_13 = cuvD + ((float2(cos(a), sin(a)) * 6.0) * px);
-        float4 _1751 = stateAt(param_13, gcu, previousPassTexture, previousPassTextureSmplr);
-        halo += _1751.y;
+        float4 _1752 = stateAt(param_13, gcu, previousPassTexture, previousPassTextureSmplr);
+        halo += _1752.y;
     }
     halo *= 0.25;
     float3 emitted = ((((float3(0.0320000015199184417724609375, 0.37999999523162841796875, 0.0199999995529651641845703125) * fast::clamp(s.x, 0.0, 1.2000000476837158203125)) * 0.5) + ((float3(0.660000026226043701171875, 1.0, 0.550000011920928955078125) * s.y) * 1.10000002384185791015625)) + ((float3(0.660000026226043701171875, 1.0, 0.550000011920928955078125) * halo) * 0.180000007152557373046875)) + ((float3(1.0, 0.2800000011920928955078125, 0.0199999995529651641845703125) * s.z) * 0.550000011920928955078125);
@@ -347,10 +347,10 @@ fragment monoscope_crt_display_out monoscope_crt_display(constant GhostCrtUnifor
     float3 linear = fast::clamp(out.FragColor.xyz, float3(0.0), float3(1.0));
     float3 lo = linear * 12.9200000762939453125;
     float3 hi = (powr(linear, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875);
-    float3 _2405 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
-    out.FragColor.x = _2405.x;
-    out.FragColor.y = _2405.y;
-    out.FragColor.z = _2405.z;
+    float3 _2406 = mix(lo, hi, step(float3(0.003130800090730190277099609375), linear));
+    out.FragColor.x = _2406.x;
+    out.FragColor.y = _2406.y;
+    out.FragColor.z = _2406.z;
     out.FragColor.w = 1.0;
     return out;
 }
