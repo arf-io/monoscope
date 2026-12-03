@@ -78,7 +78,7 @@ US6037716, AFC US3322894).
 
 | Behavior | Model | Key numbers |
 |---|---|---|
-| Phosphor decay | Piecewise exponential, exact knee-crossing integration: τ_hi above knee, τ_lo tail below (approximates exp + power-law of sulfides) | P22R 1 ms (line emitter, no tail); P22G 0.4 ms + green tail (ZnS:Cu); P39 knee 0.25, tail 1.2 s; P4 "7% @ 33 ms" |
+| Phosphor decay | Piecewise exponential, exact knee-crossing integration: τ_hi above knee, τ_lo tail below (approximates exp + power-law of sulfides) | P22R 1 ms (line emitter, no tail); P22G 0.4 ms + green tail (ZnS:Cu); P39 10% at 150 ms; P4 10% in 0.3 ms, then a dim tail |
 | P7 cascade | Blue layer beam-driven; yellow layer pumped by blue *light* → visible rise lag (τ≈120 ms), seconds-long tail | The one slow-rise phosphor |
 | Gun/tone | Signal-domain brightness/contrast, gun gamma 2.35–2.55 relative to sRGB 2.2 | L ∝ V^γ, origin: triode drive |
 | ABL | Drive compression above APL threshold via IIR-sensed average | full-white dims; sparse text doesn't |

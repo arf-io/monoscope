@@ -366,7 +366,7 @@ float3 decayPiecewise3(thread const float3& s, thread const float& dt, constant 
     float param_1 = dt;
     float param_2 = 0.039999999105930328369140625;
     float param_3 = 0.25;
-    float param_4 = 1.2000000476837158203125;
+    float param_4 = 0.17000000178813934326171875;
     float _258 = decayPiecewise(param, param_1, param_2, param_3, param_4, gcu);
     float param_5 = s.y;
     float param_6 = dt;

@@ -300,8 +300,8 @@ appears the instant a row gets bright and vanishes with it.
 Reality: phosphorescence. After the beam leaves, a phosphor keeps
 emitting: sulfide phosphors show a fast near-exponential drop followed
 by a long power-law tail (Randall & Wilkins 1945). How long is
-chemistry: P22-B&W-TV class decays in tens of milliseconds; the IBM
-5151's P39 green takes on the order of a second (that is a feature:
+chemistry: black-and-white television P4 is down to 10% in under a
+millisecond; the IBM 5151's P39 green takes 150 ms (that is a feature:
 flicker-free 50 Hz text); radar P7's yellow layer persists for many
 seconds. On color tubes the deep tail is dominated by the
 copper-activated green phosphor — old trails drift green-yellow.
@@ -320,9 +320,9 @@ template header:
 | P22 red gun (color presets) | 0.0010 | 0.10 | 0.003 |
 | P22 green gun | 0.0004 | 0.10 | 0.045 × (0.5 + `trail_tint`) |
 | P22 blue gun | 0.0003 | 0.08 | 0.012 |
-| P39 (`ibm-5151-mda-1981`) | 0.040 | 0.25 | 1.20 |
+| P39 (`ibm-5151-mda-1981`) | 0.040 | 0.25 | 0.17 |
 | P134 amber (`vt-amber`) | 0.006 | 0.18 | 0.350 |
-| P4 (`bw-tv-p4`) | 0.0124 | 0.07 | 0.080 |
+| P4 (`bw-tv-p4`) | 0.00014 | 0.10 | 0.025 |
 
 The knob `persistence` (0-8, default 1.0) multiplies both taus: 1.0 is
 the registration data, 0 disables decay (unphysical), 4× turns P39
@@ -597,7 +597,7 @@ crtctl set persistence 4.0
 
 Then scroll something. Expect: second-scale green comets behind the
 text, hanging where content WAS. Reset with `crtctl set persistence 1`
-— the tail is still there (P39 at 1.0 is genuinely ~1 s), just honest.
+— the tail is still there (P39 at 1.0 takes 150 ms to reach 10%).
 Bench B: `?preset=ibm-5151-mda-1981&set=CRT_PERSISTENCE:4.0`, then PgDn.
 
 Step 6 — burn-in. The slow one:

@@ -34,7 +34,7 @@
 //   - Constants per phosphor derived from EIA registration data
 //     (labguysworld / FH-Muenster tables): P22R Y2O2S:Eu ~1ms line
 //     emitter with no tail; P22G ZnS:Cu,Al fast + deep green tail;
-//     P39 the 1-10s IBM 5151 smear; P7 photon-pumped slow-rise layer.
+//     P39 the IBM 5151 scroll smear; P7 photon-pumped slow-rise layer.
 //   - Burn-in: efficiency loss proportional to accumulated charge dose
 //     (~200 C/cm2 threshold class behavior), time-compressed by the
 //     CRT_BURNIN_RATE parameter (documented artistic compression).
@@ -81,11 +81,12 @@
   const vec3 PH_KNEE   = vec3(0.10, 0.0, 0.0);
   const vec3 PH_TAU_LO = vec3(0.025, 0.0, 0.0);
 #elif CRT_PHOSPHOR == 4
-  // P39 Zn2SiO4:Mn,As long green (IBM 5151): ~1s-class, scrolling smears.
+  // P39 Zn2SiO4:Mn,As long green (IBM 5151): 25% left at 50 ms, 10% at
+  // 150 ms, 5% at 270 ms (HP Application Note 115, fig. 3-29).
   #define CRT_MONO 1
   const vec3 PH_TAU_HI = vec3(0.040, 0.0, 0.0);
   const vec3 PH_KNEE   = vec3(0.25, 0.0, 0.0);
-  const vec3 PH_TAU_LO = vec3(1.20, 0.0, 0.0);
+  const vec3 PH_TAU_LO = vec3(0.17, 0.0, 0.0);
 #elif CRT_PHOSPHOR == 5
   // P3 amber — 13 ms to 10%.
   #define CRT_MONO 1
@@ -99,11 +100,12 @@
   const vec3 PH_KNEE   = vec3(0.18, 0.0, 0.0);
   const vec3 PH_TAU_LO = vec3(0.350, 0.0, 0.0);
 #elif CRT_PHOSPHOR == 7
-  // P4 B&W TV white: "not over 7% after 33 ms" registration spec.
+  // P4 B&W TV white: 320 us to 10% (Tektronix CRT Data, 1966), then a dim
+  // tail. The registration's 7% at 33 ms is an upper limit, not the value.
   #define CRT_MONO 1
-  const vec3 PH_TAU_HI = vec3(0.0124, 0.0, 0.0);
-  const vec3 PH_KNEE   = vec3(0.07, 0.0, 0.0);
-  const vec3 PH_TAU_LO = vec3(0.080, 0.0, 0.0);
+  const vec3 PH_TAU_HI = vec3(0.00014, 0.0, 0.0);
+  const vec3 PH_KNEE   = vec3(0.10, 0.0, 0.0);
+  const vec3 PH_TAU_LO = vec3(0.025, 0.0, 0.0);
 #elif CRT_PHOSPHOR == 8
   // Paper-white (late-80s hi-res mono): sub-ms, essentially crisp.
   #define CRT_MONO 1
@@ -494,8 +496,8 @@ PowerOn powerOnAt(float t, float nonce) {
 #else
     s.tLight = (3.0 + 4.0 * wear) * ws * jit;
   #if !CRT_MONO && CRT_MASK_TYPE == 1
-    // Late grille sets hold the picture off until the cathode bias loop has
-    // settled, so it arrives quickly and already balanced.
+    // Late grille sets come up quickly and balanced. Their bias loop keeps
+    // the guns in step; the timing is an estimate.
     s.tLight += 1.2 * ws;
     s.tRise = 0.9 * ws;
     lag = 0.04;

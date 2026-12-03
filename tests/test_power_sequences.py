@@ -64,7 +64,7 @@ class PowerSequences(unittest.TestCase):
         self.assertGreater(old["max"], new["max"] + 40)
 
     def test_long_phosphor_keeps_the_picture(self):
-        p39, p31 = (run(p, 13, [12.6], off=12, overrides={"hv_breathing": 0.0})[0]
+        p39, p31 = (run(p, 13, [12.3], off=12, overrides={"hv_breathing": 0.0})[0]
                     for p in ("ibm-5151-mda-1981", "terminal-green-p31"))
         self.assertGreater(p39["mean"], p31["mean"] + 10)
 
