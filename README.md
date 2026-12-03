@@ -52,6 +52,7 @@ Use `--preset NAME` to select presets where supported. The complete persistence 
 - `research/`, `DESIGN.md`, `OPTICS-TUTORIAL.md`: source notes, model details, and disclosed approximations.
 - `slang/`, `reshade/`, `metal/`: generated or host-specific shader assets.
 - `tools/`: shader exporters and the optional Ghostty control utility.
+- `ghostty/`: patches and setup steps for running Monoscope in the [Ghostty](ghostty/README.md) terminal.
 - `tests/`: preset, command-line, and shader validation.
 
 ## Validation
