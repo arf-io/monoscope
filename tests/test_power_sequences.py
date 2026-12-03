@@ -128,8 +128,10 @@ class PowerSequences(unittest.TestCase):
                 self.assertLess(f["max"], dark["max"] + 3, preset)
 
     def test_hot_cathode_brings_the_picture_back_early(self):
-        cold = run("bw-tv-p4", 1.0, [1.0])[0]
-        hot = run("bw-tv-p4", 16, [15.5], off=14,
+        # 480 interlaced lines do not fit this canvas, so one field can be blank.
+        flat = {"interlace": False}
+        cold = run("bw-tv-p4", 1.0, [1.0], overrides=flat)[0]
+        hot = run("bw-tv-p4", 16, [15.5], off=14, overrides=flat,
                   events=[{"t": 14.5, "power": True}])[0]
         self.assertLess(cold["mean"], 20)
         self.assertGreater(hot["mean"], 80)
