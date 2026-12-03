@@ -300,8 +300,8 @@ appears the instant a row gets bright and vanishes with it.
 Reality: phosphorescence. After the beam leaves, a phosphor keeps
 emitting: sulfide phosphors show a fast near-exponential drop followed
 by a long power-law tail (Randall & Wilkins 1945). How long is
-chemistry: P22-B&W-TV class decays in tens of milliseconds; the IBM
-5151's P39 green takes on the order of a second (that is a feature:
+chemistry: black-and-white television P4 is down to 10% in under a
+millisecond; the IBM 5151's P39 green takes 150 ms (that is a feature:
 flicker-free 50 Hz text); radar P7's yellow layer persists for many
 seconds. On color tubes the deep tail is dominated by the
 copper-activated green phosphor — old trails drift green-yellow.
@@ -320,9 +320,9 @@ template header:
 | P22 red gun (color presets) | 0.0010 | 0.10 | 0.003 |
 | P22 green gun | 0.0004 | 0.10 | 0.045 × (0.5 + `trail_tint`) |
 | P22 blue gun | 0.0003 | 0.08 | 0.012 |
-| P39 (`ibm-5151-mda-1981`) | 0.040 | 0.25 | 1.20 |
+| P39 (`ibm-5151-mda-1981`) | 0.040 | 0.25 | 0.17 |
 | P134 amber (`vt-amber`) | 0.006 | 0.18 | 0.350 |
-| P4 (`bw-tv-p4`) | 0.0124 | 0.07 | 0.080 |
+| P4 (`bw-tv-p4`) | 0.00014 | 0.10 | 0.025 |
 
 The knob `persistence` (0-8, default 1.0) multiplies both taus: 1.0 is
 the registration data, 0 disables decay (unphysical), 4× turns P39
@@ -380,25 +380,26 @@ can build — and a fixed kernel is precisely the bug, because every
 pixel, every frame, used the SAME 12 offsets. Coherent sampling error
 does not look like noise; it looks like structure. Twelve structures.
 
-### 8.1 The fix that ships: per-pixel, per-frame phase
+### 8.1 The fix that ships: smooth, static spatial phase
 
-The template now rotates the whole constellation by a hash of the
-pixel coordinate AND the frame time. This is the actual shipped code
-in `glassGlow()` (`templates/crt-display.glsl.tmpl`):
+The template rotates the constellation through a smooth hash field of
+the pixel coordinate. Earlier versions also included frame time. That
+removed coherent copies, but it made a numerical integration strategy
+shimmer as if the physical glass changed every frame—most visibly on a
+120 Hz Metal display. A faceplate is static, so time is no longer an
+input. This is the relevant shipped code in `glassGlow()`
+(`templates/crt-display.glsl.tmpl`):
 
 ```
 const int N = 12;
-// Rotate the whole tap constellation per pixel and per frame.
+// Rotate the whole tap constellation through a smooth, static field.
 // Real scatter is a continuum; with a fixed 12-tap kernel a small
 // isolated source (the cursor) reads as 12 discrete ghost copies.
-// Jittering the spiral's phase decorrelates neighboring pixels and
-// successive frames, so the same 12 taps integrate — spatially and
-// in the eye — into the smooth annular halo the physics predicts.
-float rot = hash12(cuv * res + vec2(fract(iTime * 13.0) * 289.0,
-                                    fract(iTime * 7.0) * 331.0))
-            * 6.2831853;
+// Spatially varying its phase breaks up those coherent copies. The
+// field is deliberately time-invariant because real glass is static.
+float rot = staticOpticalNoise(cuv * res / 8.0) * 6.2831853;
 for (int i = 0; i < N; i++) {
-    float a = float(i) * 2.39996 + rot; // golden angle + jitter phase
+    float a = float(i) * 2.39996 + rot; // golden angle + spatial phase
     float r = sqrt((float(i) + 0.5) / float(N));
     vec2 d = vec2(cos(a), sin(a)) * r;
     vec3 sT = contentAt(cuv + d * (0.012 * res.y) / res);
@@ -408,18 +409,16 @@ for (int i = 0; i < N; i++) {
 }
 ```
 
-Each pixel gets a private random rotation of the spiral, redrawn every
-frame. One pixel still takes only 12 samples — but its neighbors take
-a differently rotated 12, and next frame everyone rotates again. The
-ghost energy that used to pile up at 12 coherent points is spread
-around each tap's radius ring; adjacent rings blur together as soon as
-the source is bigger than the ring spacing (a cursor block always is),
-and the eye's own integration averages the residue over frames. The
-same 24 reads per pixel now buy an annular halo instead of a
-constellation:
+Each pixel still takes only 12 samples, but nearby pixels receive smoothly
+different rotations. The ghost energy that used to pile up at 12 coherent
+points is spread around each tap's radius ring; adjacent rings blur together
+as soon as the source is bigger than the ring spacing (a cursor block always
+is). Because the phase field is fixed, a stationary glyph produces identical
+optical samples on every frame. The same 24 reads per pixel now buy a stable
+annular halo instead of a constellation:
 
 ```
-┌─ FIXED PHASE (rot = 0) ─────────┐  ┌─ JITTERED PHASE (shipped) ──────┐
+┌─ FIXED PHASE (rot = 0) ─────────┐  ┌─ STATIC PHASE (shipped) ────────┐
 │                                 │  │                                 │
 │          ▒                      │  │            ░░░░░░░░░            │
 │                      ▒          │  │         ░░░░░░░░░░░░░░░         │
@@ -440,17 +439,17 @@ constellation:
 ```
 
 FIG 4 · The wide-kernel tap constellation around an isolated bright
-source █ (left: what every pixel sampled before the jitter — 12
-coherent ghost positions) versus the integrated result with per-pixel,
-per-frame phase (right: the taps' radius rings blur into a smooth
-halo; ▓ marks where the tight diffusion kernel takes over near the
+source █ (left: what every pixel sampled before spatial distribution —
+12 coherent ghost positions) versus the integrated result with a smooth,
+time-invariant spatial phase (right: the taps' radius rings blur into a
+stable halo; ▓ marks where the tight diffusion kernel takes over near the
 core). Left panel positions are computed from the actual spiral —
 `angle = i·2.39996`, `radius = sqrt((i+0.5)/12)` — not sketched.
 
 And at the terminal, what you actually see around a cursor:
 
 ```
-┌─ BEFORE · fixed phase ──────────┐  ┌─ AFTER · jittered phase ────────┐
+┌─ BEFORE · fixed phase ──────────┐  ┌─ AFTER · static phase ──────────┐
 │                                 │  │                                 │
 │                    ▒            │  │                                 │
 │                  ▒    ▒         │  │                   ░░░░░░░       │
@@ -598,7 +597,7 @@ crtctl set persistence 4.0
 
 Then scroll something. Expect: second-scale green comets behind the
 text, hanging where content WAS. Reset with `crtctl set persistence 1`
-— the tail is still there (P39 at 1.0 is genuinely ~1 s), just honest.
+— the tail is still there (P39 at 1.0 takes 150 ms to reach 10%).
 Bench B: `?preset=ibm-5151-mda-1981&set=CRT_PERSISTENCE:4.0`, then PgDn.
 
 Step 6 — burn-in. The slow one:
@@ -624,9 +623,9 @@ crtctl load pre-lab
 ## 11 · Sources and further reading
 
 - `templates/crt-display.glsl.tmpl` — `glassGlow()` (halation +
-  diffusion + the jittered spiral), `scanSample()` (bloom +
+  diffusion + the static spatial spiral), `scanSample()` (bloom +
   deconvergence), `burnEfficiency()` (burn-in visibility + vintage
-  pattern), `collapseLight()` (the power-off dot's own halation skirt).
+  pattern), `collapseSpill()` (the halation of the power-off line and dot).
 - `templates/phosphor-state.glsl.tmpl` — `decayPiecewise()` (exact
   piecewise-exponential persistence), phosphor constant tables (EIA
   registration data via the labguysworld / FH-Muenster tables), the

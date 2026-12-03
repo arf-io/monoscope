@@ -215,10 +215,13 @@ def emit_glsl(pass_name, params, baked_keys, runtime_keys, preset_vals):
     ]
     if pass_name == "crt-display":
         tail += [
-            "    // Match the slang/WebGL ports: final display output is",
-            "    // explicitly encoded from linear light to sRGB.",
-            "    FragColor.rgb = pow(clamp(FragColor.rgb, 0.0, 1.0),",
-            "                        vec3(1.0 / 2.2));",
+            "    // The standalone Metal ABI uses a non-sRGB target, so apply",
+            "    // the exact IEC 61966-2-1 transfer used by Linux's sRGB",
+            "    // framebuffer rather than a visibly different gamma 2.2 fit.",
+            "    vec3 linear = clamp(FragColor.rgb, 0.0, 1.0);",
+            "    vec3 lo = linear * 12.92;",
+            "    vec3 hi = 1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055;",
+            "    FragColor.rgb = mix(lo, hi, step(vec3(0.0031308), linear));",
             "    FragColor.a = 1.0;",
         ]
     tail.append("}")
@@ -264,7 +267,7 @@ def compile_msl(glsl_src, pass_name, out_path):
         ], "spirv-cross %s" % pass_name)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
-        f.write(r.stdout)
+        f.write(r.stdout.rstrip() + "\n")
 
 
 def variant_to_metal(label, out_dir, params, pp_keys, preset_vals, all_numeric):
@@ -311,7 +314,7 @@ def emit_abi(params, out_dir, preset_count):
         "| Pass | Function | Output |",
         "| --- | --- | --- |",
         "| phosphor-state | `monoscope_phosphor_state` | RGBA16Float phosphor state; logical data row 0 is stored at the physical bottom row. |",
-        "| crt-display | `monoscope_crt_display` | sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |",
+        "| crt-display | `monoscope_crt_display` | IEC 61966-2-1 sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |",
         "",
         "Earlier packs named these functions `ghostcrtty_phosphor_state` and",
         "`ghostcrtty_crt_display`. A host that still looks them up by those",
