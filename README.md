@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="" width="88" height="88">
+
 # Monoscope
 
 [![ci](https://github.com/arf-io/monoscope/actions/workflows/ci.yml/badge.svg)](https://github.com/arf-io/monoscope/actions/workflows/ci.yml)
