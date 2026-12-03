@@ -24,29 +24,33 @@ Each fact is marked with the kind of source behind it:
 | Depending on the design, the result is a white flash or a bright line. | [F] 4, [A] 5 |
 | A Thomson design of about 1990 keeps the line scan running for about 121 ms while the raster shrinks, with the green gun held on to drain the EHT. The picture itself may be black, so it cannot be relied on to do this. | [P] 6 |
 | Other late sets blank the guns at once and let the EHT decay behind a dark screen. | [F] 4 |
-| Monochrome data monitors (Apple, Olivetti M24) are reported with a centre spot after switch-off. | [A] 7 |
+| An Apple II monochrome monitor shows a bright centre spot for several seconds after switch-off. Its schematic has no EHT bleeder and no grid cut-off. | [A] 7 |
+| Valve colour sets lose the spot sooner than monochrome ones, and a data monitor's frame scan stops between two fields. | [D] |
 
 ## Switching on a raster tube
 
 | Fact | Source |
 |---|---|
 | Cathodes of the 1960s and early 1970s took 20 to 30 seconds to give a picture. A low-mass cathode patented in 1976 gives a visible raster in about 6 seconds. | [P] 8 |
-| Controlled warm-up valve heaters are quoted at 11 seconds, and the EHT rectifier heater starts later because the line output stage powers it. | [A] 9 |
+| The EHT rectifier heater is fed by the line output stage, so it starts after the valves. | [D] |
 | A flyback EHT supply cannot make EHT before the line scan runs, so an undeflected dot at switch-on is not possible on these sets. No account of one was found, and none of a line opening into a picture on a healthy set. | [D] |
-| Width follows line drive over the square root of EHT. Both are low in a cold valve set, which gives a narrow, soft, dim picture that fills out. One owner describes a faint picture, then a narrow one, then a full one. | [D], [A] 10 |
-| Automatic bias loops need 8 to 10 seconds to follow a warming tube. Sets without one show a colour cast until the guns agree. | [P] 11, [D] |
-| Automatic degaussing reached the market in 1964. Earlier colour sets were degaussed by hand with an external coil. | [M] 12 |
-| The coil runs for a second or two from cold and decays over several seconds. The shake is usually not seen because the tube is still dark. | [F] 13 |
+| Width follows line drive over the square root of EHT. Both are low in a cold valve set, which gives a narrow, soft, dim picture that fills out. | [D] |
+| A broadcast set with valve oscillators rolls until the frame oscillator is warm enough to lock. | [D] |
+| Automatic bias loops are held to half range for the first 8 to 10 seconds, while the tube warms. | [P] 8a |
+| Sets without one show a colour cast until the guns agree. Late grille sets come up quickly and balanced. | [D] |
+| Automatic degaussing reached the industry in 1964 and runs each time the set is switched on. Before that a serviceman did it. | [M] 9 |
+| A thermistor ramps the coil current down. It has to cool for about 20 minutes before the coil can do its full work again. | [F] 10 |
+| The shake is mostly over before a cold tube lights. | [D] |
 
 ## Displays that are not raster tubes
 
 | Display | Fact | Source |
 |---|---|---|
-| XY monitor (Atari colour and monochrome) | A spot killer senses missing deflection and turns the beam off. On the monochrome type a capacitor also holds the cathode voltage up during power-down to prevent a burn. EHT comes from a free-running oscillator. | [M] 14, 15 |
-| Vectrex | Owners report a dot after switch-off when brightness is set high. | [A] 16 |
-| Storage tube (Tektronix 4010) | "The display screen attains a 'fully written' condition at turn-on. The screen must be erased before entering any data." The face is bright about 30 seconds after switch-on, then PAGE erases it. | [M] 17 |
+| XY monitor (Atari colour and monochrome) | A spot killer senses missing deflection and turns the beam off. On the monochrome type a capacitor also holds the cathode voltage up during power-down to prevent a burn. EHT comes from a free-running oscillator. | [M] 11, 12 |
+| Vectrex | A faint dot is left after switch-off. | [D] |
+| Storage tube (Tektronix 4010) | "The display screen attains a 'fully written' condition at turn-on. The screen must be erased before entering any data." The face is bright about 30 seconds after switch-on, then PAGE erases it. | [M] 13 |
 | Storage tube, off | The flood guns hold the stored image. Without them it is lost. The speed of the fade is an estimate. | [D] |
-| Plasma panel | No cathode and no deflection. Some drivers run an erase discharge before power is cut, so no old image appears at the next switch-on. Switch-on delay is an estimate. | [P] 18, [D] |
+| Plasma panel | No cathode and no deflection. Some drivers run a short erase discharge before power is cut, so no old image appears at the next switch-on. Switch-on delay is an estimate. | [P] 14, [D] |
 | Electrostatic scope tube | Deflection goes as 1/V, so the trace grows slightly while the accelerating voltage falls. | [D] |
 
 ## How a preset chooses its sequence
@@ -73,8 +77,8 @@ operation also varies by a few per cent.
 
 - `curve_radius` stands in for the age of the set. A portable with flat glass
   would be read as newer than it is.
-- The Sony TV8-301W is an all-transistor set but its preset uses the valve era,
-  so it warms up like a valve set.
+- The Sony TV8-301W and the RCA XL-100 are solid-state sets whose presets use
+  the valve era, so they warm up like valve sets.
 - The operator's PAGE key on a storage tube is pressed automatically.
 - Switching back on within seconds resumes the warm-up where the cathode has
   cooled to. The cooling time is an estimate.
@@ -92,27 +96,18 @@ operation also varies by a few per cent.
 4. https://repairfaq.org/samnew/tvfaq/tvcbspo.htm
 5. https://www.radios-tv.co.uk/community/black-white-tvs/white-spot-on-the-screen-when-turning-of-tv-what-make/
 6. US patent 5184225. https://patents.google.com/patent/US5184225A/en
-7. https://www.applefritter.com/node/34121 and the classiccmp mailing list
-   (search results only, pages not read)
+7. https://www.applefritter.com/node/34121
 8. US patent 4000435. https://patents.google.com/patent/US4000435A/en
-9. https://www.vintage-radio.net/forum/showthread.php?t=154806
-   (search extract only, page not readable)
-10. https://groups.google.com/g/sci.electronics.repair/c/y5ilt9v0ZXk
-    (search extract only; the set described may have been faulty)
-11. US patent 5345267. https://patents.google.com/patent/US5345267A/en
-12. RCA Engineer, April and May 1966.
-    https://www.worldradiohistory.com/ARCHIVE-RCA/RCA-Engineer/1966-04-05.pdf
-    (search extract only)
-13. Sci.Electronics.Repair television FAQ, as summarised at second hand.
-    https://repairfaq.org/sam/tvfaq.htm
-14. Wells-Gardner 6100 FAQ 1.0, "Spot killer".
+   8a. US patent 5345267. https://patents.google.com/patent/US5345267A/en
+9. RCA Engineer, April and May 1966, "Automatic degaussing".
+   https://www.worldradiohistory.com/ARCHIVE-RCA/RCA-Engineer/1966-04-05.pdf
+10. https://www.repairfaq.org/sam/tvfaq.htm, "Degaussing" and the section on
+    posistors
+11. Wells-Gardner 6100 FAQ 1.0, "Spot killer".
     https://www.arcade-museum.com/manuals-monitors/FAQ-Wells-Gardner-6100-Version-1.0-dated-1-Mar-02.pdf
-15. Black and white XY FAQ 1.1, pages 6 and 7.
+12. Black and white XY FAQ 1.1, pages 6 and 7.
     https://www.arcade-museum.com/manuals-monitors/FAQ-Black-and-White-XY-Version-1.1-dated-7-Feb-02.pdf
-16. https://atariage.com/forums/topic/118619-vectrex-display-problems-pics
-    (search extract only)
-17. Tektronix 4010 Maintenance Manual 070-1183-01 rev B, April 1976, page 6-18
+13. Tektronix 4010 Maintenance Manual 070-1183-01 rev B, April 1976, page 6-18
     and the performance check.
     https://bitsavers.org/pdf/tektronix/401x/070-1183-01_Rev_B_4010_Maintenance_Manual_Apr_1976.pdf
-18. EP 1684260. https://patents.google.com/patent/EP1684260A2
-    (search extract only)
+14. EP 1684260. https://patents.google.com/patent/EP1684260A2/en
