@@ -39,6 +39,9 @@ import json, sys
 crt, work = sys.argv[1], sys.argv[2]
 spec = json.load(open(f"{crt}/params.json"))["params"]
 preset = json.load(open(f"{crt}/presets/tek4010-storage.json"))["params"]
+# Shorten the warm-up, during which the screen is fully written, to under 1 s,
+# or the latched-page samples would see that instead of the page.
+preset["warmup_time_scale"] = 0.02
 
 def fmt(key, val):
     s = spec[key]
