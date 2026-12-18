@@ -84,6 +84,84 @@ operation also varies by a few per cent.
   vector monitor. The monitor manuals describe a circuit that prevents it, and
   the sequence follows the manuals.
 
+## Each set's own values
+
+Every preset now writes its power behaviour out in full, so that a set can be
+adjusted without reading the shader. The values below are the ones the shader
+derives from the set's technology, era, phosphor, curvature and wear; a preset
+that leaves them at zero or `auto` gets the same result. FIRST LIGHT is the time
+from the switch to the first visible light, FULL PICTURE the further time to
+full brightness, both at a WARM-UP RATE of 1. TUBE AGE is the age of the tube's
+design, from 0 for the flat glass of the 1990s to 1 for the round tubes of about
+1950, and lengthens the times and the switch-off dot of older designs. Automatic
+degaussing is fitted to colour sets with a tube younger than about 1964 and is
+absent from monochrome sets, whose tube has no shadow mask to magnetise.
+
+| Preset | Display | ERA | Tube age | First light | Full picture | Switch-off | Degauss at on |
+|---|---|---|---|---|---|---|---|
+| `amdek-video300-1982` | raster | ss80s | 0.55 | 8 s | 6 s | hold | off |
+| `amdek-video300a-1983` | raster | ss80s | 0.55 | 8 s | 6 s | hold | off |
+| `apple-monitor-iii-1980` | raster | ss80s | 0.55 | 8 s | 6.5 s | hold | off |
+| `applecolor-rgb-1987` | raster | modern90s | 0.00 | 4 s | 1 s | blank | on |
+| `asteroids-dvg-1979` | xy | tube60s | 0.00 | 8.5 s | 6.5 s | auto | off |
+| `bw-tv-p4` | raster | tube60s | 0.30 | 14 s | 9.5 s | dot | off |
+| `commodore-1084-1988` | raster | modern90s | 0.10 | 3 s | 2.5 s | blank | on |
+| `commodore-1702-1983` | raster | ss80s | 0.30 | 7 s | 5 s | dump | on |
+| `conrac-reference-1978` | raster | ss80s | 0.00 | 7 s | 5 s | dump | on |
+| `consumer-slot-tv` | raster | ss80s | 0.00 | 7 s | 5 s | dump | on |
+| `delta-arcade` | raster | tube60s | 0.20 | 13 s | 9 s | dot | on |
+| `electrohome-g07-1981` | raster | ss80s | 0.55 | 8.5 s | 7 s | dump | on |
+| `hitachi-19in-1980` | raster | ss80s | 0.30 | 7 s | 5 s | dump | on |
+| `ibm-5151-mda-1981` | raster | ss80s | 0.30 | 8 s | 6.5 s | hold | off |
+| `ibm-5153-cga-1983` | raster | ss80s | 0.30 | 7 s | 5 s | dump | on |
+| `ibm-8513-vga-1987` | raster | modern90s | 0.00 | 3 s | 2.5 s | blank | on |
+| `ibm5151-green` | raster | ss80s | 0.00 | 7 s | 5 s | hold | off |
+| `ikegami-htm1990r-2003` | raster | modern90s | 0.00 | 3 s | 2.5 s | blank | on |
+| `lowend-igpu` | raster | modern90s | 0.00 | 3 s | 2.5 s | blank | on |
+| `lunar-lander-1979` | xy | tube60s | 0.00 | 8 s | 6 s | auto | off |
+| `macintosh-128k-1984` | raster | ss80s | 0.00 | 8 s | 6 s | hold | off |
+| `mil-ppi-radar-p7` | instrument | tube60s | 1.00 | 19.5 s | 14 s | auto | off |
+| `nec-jc1201-1981` | raster | ss80s | 0.55 | 7 s | 5 s | dump | on |
+| `nec-multisync-1986` | raster | modern90s | 0.10 | 3 s | 2.5 s | blank | on |
+| `panasonic-edtv-2000` | plasma | modern90s | 0.00 | 7 s | 0.12 s | auto | off |
+| `panasonic-zt60-2013` | plasma | modern90s | 0.00 | 7 s | 0.12 s | auto | off |
+| `paperwhite` | raster | modern90s | 0.00 | 3 s | 2.5 s | blank | off |
+| `pioneer-kuro-2008` | plasma | modern90s | 0.00 | 7 s | 0.12 s | auto | off |
+| `radar-p7` | instrument | tube60s | 0.00 | 12 s | 8 s | auto | off |
+| `rca-ct100-1954` | raster | tube60s | 1.00 | 18 s | 13 s | dot | off |
+| `rca-tm21-broadcast-1965` | raster | tube60s | 0.90 | 17.5 s | 12.5 s | dot | off |
+| `rca-xl100-1971` | raster | ss80s | 0.70 | 7 s | 5 s | dump | on |
+| `sanyo-21t50-1978` | raster | ss80s | 0.55 | 7 s | 5 s | dump | on |
+| `smartdark-creme` | raster | modern90s | 0.00 | 4 s | 1 s | blank | on |
+| `sony-bvm-d24-2000` | raster | modern90s | 0.00 | 4 s | 1 s | blank | on |
+| `sony-gdm-fw900-2000` | raster | modern90s | 0.00 | 4 s | 1 s | blank | on |
+| `sony-kv1210-trinitron-1969` | raster | tube60s | 0.00 | 12 s | 8 s | dot | on |
+| `sony-kv1926-1975` | raster | ss80s | 0.00 | 7 s | 5 s | dump | on |
+| `sony-pvm1954q-1990` | raster | modern90s | 0.00 | 4 s | 1 s | blank | on |
+| `sony-tv8-301w-1960` | raster | ss80s | 0.90 | 7 s | 5 s | hold | off |
+| `starwars-amplifone-1983` | xy | ss80s | 0.00 | 7.5 s | 5.5 s | auto | on |
+| `tandy-cm11-1988` | raster | modern90s | 0.30 | 3 s | 2.5 s | blank | on |
+| `tandy-cm5-1987` | raster | modern90s | 0.45 | 3 s | 2.5 s | blank | on |
+| `tandy-vm5-green-1988` | raster | modern90s | 0.45 | 3.5 s | 2.5 s | blank | off |
+| `tek4010-storage` | storage | modern90s | 0.00 | 16 s | 10 s | auto | off |
+| `tek4014-storage` | storage | modern90s | 0.00 | 16 s | 10 s | auto | off |
+| `tek4054-opt31` | storage | modern90s | 0.00 | 16 s | 10 s | auto | off |
+| `tektronix-465-scope` | instrument | ss80s | 0.00 | 7.5 s | 5.5 s | auto | off |
+| `tempest-wg6100-1981` | xy | ss80s | 0.00 | 7.5 s | 5.5 s | auto | on |
+| `terminal-green-p31` | raster | modern90s | 0.00 | 3 s | 2.5 s | blank | off |
+| `toshiba-blackstripe-1976` | raster | ss80s | 0.55 | 7 s | 5 s | dump | on |
+| `trinitron-pvm` | raster | modern90s | 0.00 | 4 s | 1 s | blank | on |
+| `trs80-model1-1977` | raster | ss80s | 0.70 | 7.5 s | 5.5 s | hold | off |
+| `vector-p31-scope` | instrument | tube60s | 0.00 | 12 s | 8 s | auto | off |
+| `vectrex-1982` | xy | tube60s | 0.30 | 7.5 s | 5.5 s | auto | off |
+| `vt-amber` | raster | ss80s | 0.00 | 7 s | 5 s | hold | off |
+| `wells-gardner-k4600-1979` | raster | ss80s | 0.70 | 8.5 s | 7 s | dump | on |
+| `what-if-crts-won-2026` | raster | modern90s | 0.00 | 4 s | 1 s | blank | on |
+| `wornout-office` | raster | ss80s | 0.00 | 10 s | 9 s | dump | on |
+| `zenith-chromacolor-1971` | raster | tube60s | 0.70 | 16 s | 11.5 s | dot | on |
+| `zenith-porthole-1949` | raster | tube60s | 1.00 | 18 s | 13 s | dot | off |
+| `zenith-system3-1978` | raster | ss80s | 0.30 | 7 s | 5 s | dump | on |
+
 ## Sources
 
 1. C. E. Longhurst, "Elimination of switch-off spots in TV receivers",
