@@ -23,8 +23,8 @@
 #     DEGAUSS / ERASE buttons can bump a nonce and rebuild the program pair
 #     (feedback textures persist across rebuilds — same semantics as crtctl
 #     regenerating shaders + host renderer hot reload).
-#   - warmup_time_scale is capped (WARMUP_CAP) so a fresh page lights fast
-#     enough for a single headless screenshot; documented in the page intro.
+#   - the page starts warm (power_start) with real warm-up times
+#     (BROWSER); the POWER button shows them.
 #   - host renderer uniforms: iResolution/iTime/iTimeDelta/iFrame are fed from
 #     requestAnimationFrame wall-clock timestamps; cursor uniforms are inert
 #     constants (a document has no hardware cursor).
@@ -67,9 +67,12 @@ DEFAULT_PRESETS = [
 DEFAULT_ACTIVE = "smartdark-creme"
 DOC_FILES = ["README.md", "OPTICS-TUTORIAL.md", "DESIGN.md"]
 
-# Cap warm-up pacing so a fresh page (and a single headless screenshot at
-# defaults) shows a lit screen within ~2 s while keeping the choreography.
-WARMUP_CAP = 0.04
+# The page starts warm, as a set that has been running for a while, so a
+# fresh page (and a single headless screenshot at defaults) shows a lit
+# screen at once. The power button then shows the real warm-up of every
+# display, also where a preset shortens it for terminal use; the WARMUP
+# RATE knob of the page shortens it again.
+BROWSER = {"warmup_time_scale": 1.0, "power_start": "warm"}
 
 # Params owned by the page's runtime (appended by JS at shader-build time).
 RUNTIME_KEYS = {"power_on", "power_nonce", "degauss_nonce", "erase_nonce"}
@@ -83,6 +86,29 @@ TEMPLATES = {
 def load_params():
     with open(os.path.join(CRT, "params.json")) as f:
         return json.load(f)["params"]
+
+
+def load_groups():
+    with open(os.path.join(CRT, "params.json")) as f:
+        return json.load(f)["groups"]
+
+
+def menu_params(params):
+    """Every setting a person may change, for the page's on-screen menu."""
+    out = []
+    for key, spec in params.items():
+        if key in RUNTIME_KEYS or spec.get("group") == "system":
+            continue
+        e = {"k": key, "d": spec["define"], "t": spec["type"], "g": spec["group"],
+             "l": spec.get("label", key.upper()), "s": spec.get("desc", ""),
+             "def": spec["default"]}
+        for a in ("min", "max", "step"):
+            if a in spec:
+                e[a] = spec[a]
+        if spec["type"] == "enum":
+            e["v"] = list(spec["values"].items())
+        out.append(e)
+    return out
 
 
 def load_template(name):
@@ -104,15 +130,16 @@ def fmt_value(spec, value):
     raise ValueError(t)
 
 
-def define_block(params, preset_vals):
+def define_block(params, preset_vals, page=None):
+    """The #define block of one preset. page: values the page puts in place
+    of the preset's (main() passes BROWSER; the power tests pass none)."""
+    page = page or {}
     lines = []
     for key in sorted(params):
         if key in RUNTIME_KEYS:
             continue
         spec = params[key]
-        val = preset_vals.get(key, spec["default"])
-        if key == "warmup_time_scale":
-            val = min(float(val), WARMUP_CAP)
+        val = page[key] if key in page else preset_vals.get(key, spec["default"])
         lines.append("#define %s %s" % (spec["define"], fmt_value(spec, val)))
     return "\n".join(lines) + "\n"
 
@@ -142,16 +169,20 @@ page inside the tube. PRESET swaps tubes (fresh phosphor, replayed
 warm-up). POWER replays the era-correct off/on choreography on the live
 state — try it on bw-tv-p4. DEGAUSS fires the coil (color tubes wobble
 and purity-swim). ERASE is the DVST page flash on tek4010-storage, and a
-tube-swap excitation clear everywhere else.
+tube-swap excitation clear everywhere else. MENU (or the M key) opens
+the set's own menu inside the picture: every setting of the shader, with
+the arrow keys, the wheel or the pointer. What you change can be kept in
+this browser as a preset of your own, or written as a preset file that
+crtctl takes (crtctl preset NAME).
 
-Honest notes for this port: warm-up pacing is compressed (WARMUP RATE is
-baked at 0.04 so the page lights fast); cursor strike overdrive and the
+Honest notes for this port: the page starts warm, and POWER shows the
+real warm-up of each display (turn WARMUP RATE down to shorten it); cursor strike overdrive and the
 DVST hold-mode idle dimmer are inert (a document has no hardware
 cursor); DECSCLM smooth-scroll and rolling scan are compiled but off in
 these presets; scrolling this page is content moving, not terminal
 scrolling, so long-persistence phosphors (ibm-5151-mda-1981) smear it
 exactly as they would. The URL accepts ?preset=NAME&advance=SECONDS
-(and &erasetest=SECONDS) for reproducible screenshots, and
+(and &erasetest=SECONDS, &menu=GROUP) for reproducible screenshots, and
 ?set=CRT_NAME:VALUE,... overrides any compiled shader define — the
 OPTICS-TUTORIAL below uses that for its TRY IT experiments. Without
 WebGL2 + EXT_color_buffer_float you get the flat page and an honest
@@ -198,6 +229,7 @@ TEMPLATE = r"""<!doctype html>
     border-radius:4px; padding:4px 10px; font:inherit; cursor:pointer; }
   select:hover, button:hover { border-color:#4a4a52; }
   button.off { color:#e08080; border-color:#5a2a2a; }
+  button.on { color:#ffd25a; border-color:#6a5a2a; }
   #hint { margin-left:auto; color:#5f5a54; font-size:12px; }
   #fallback { padding:12px 16px; background:#241a10; color:#e8b96a;
     border-bottom:1px solid #3a2c18; flex:none; white-space:pre-wrap; }
@@ -215,7 +247,8 @@ TEMPLATE = r"""<!doctype html>
   <button id="power" title="Era-correct power off/on choreography (shader rebuild, state preserved)">POWER</button>
   <button id="degauss" title="Degauss coil: raster shimmy + purity swim (~2 s PTC decay)">DEGAUSS</button>
   <button id="erase" title="DVST page flash / tube-swap excitation clear">ERASE</button>
-  <span id="hint">wheel · PgUp/PgDn · arrows scroll the page inside the tube</span>
+  <button id="menu" title="The set's own menu, inside the picture: every setting of the shader, and presets of your own (M)">MENU</button>
+  <span id="hint">M opens the menu · wheel · PgUp/PgDn · arrows scroll the page inside the tube</span>
 </header>
 <div id="fallback" hidden></div>
 <div id="stage"><canvas id="tube"></canvas></div>
@@ -244,6 +277,7 @@ const selPreset = document.getElementById('preset');
 const btnPower = document.getElementById('power');
 const btnDegauss = document.getElementById('degauss');
 const btnErase = document.getElementById('erase');
+const btnMenu = document.getElementById('menu');
 const fbBanner = document.getElementById('fallback');
 
 const doc = document.createElement('canvas');   // the offscreen "terminal"
@@ -563,6 +597,410 @@ function scrollBy(dy) {
 }
 
 /* ======================================================================
+   The set's own menu. A television draws its menu into the picture before
+   the tube, and so does this one: it is painted into the signal and goes
+   through the phosphor, the mask and the glass like everything else. Every
+   setting of the shader is in it. A change rebuilds the shader and keeps
+   the glow on the screen, as turning a knob would. What is changed can be
+   kept in this browser as a preset of one's own, or written as a preset
+   file that Monoscope takes wherever it runs.
+   ====================================================================== */
+const OWN_KEY = 'monoscope.own.v1';
+const SPEC = Object.fromEntries(CRT.params.map(p => [p.k, p]));
+const GROUP_NAME = { power: 'POWER', video: 'PICTURE', geometry: 'GEOMETRY',
+  scan: 'BEAM AND RASTER', mask: 'MASK', phosphor: 'PHOSPHOR',
+  artifacts: 'SIGNAL AND SYNC', burnin: 'BURN-IN', vector: 'VECTOR BEAM' };
+const GROUPS = Object.keys(GROUP_NAME).filter(g => CRT.params.some(p => p.g === g))
+  .concat(CRT.groups.map(([g]) => g).filter(g => !(g in GROUP_NAME)));
+const GROUP_ABOUT = Object.fromEntries(CRT.groups);
+let own = {};          // changes made in the menu: key -> number (enum code, 0/1 or value)
+let ownName = null;    // the preset of one's own that these settings came from
+const osd = { open: false, level: 0, at: 0, top: 0, group: 0, back: 0,
+  rows: [], drag: null, note: '', until: 0 };
+// The host of this page (a site that puts it in a frame) may take changes
+// over: bench.host = { turn(key, value|null), load(base, edits), reset(), menu(open) }.
+const host = () => (window.bench && window.bench.host) || null;
+
+function defineOf(text, d) {
+  const m = text.match(new RegExp('#define ' + d + ' (\\S+)'));
+  return m ? +m[1] : undefined;
+}
+// The preset's value, as this page compiles it (BROWSER included).
+function baseValue(k) { return defineOf(CRT.presets[active].defines, SPEC[k].d) ?? 0; }
+// A value given in the address or by the host (?set=CRT_NAME:VALUE,...).
+function setValue(k) {
+  if (!Q.has('set')) return undefined;
+  for (const kv of Q.get('set').split(',')) {
+    const m = kv.match(/^(CRT_\w+):(.+)$/);
+    if (m && m[1] === SPEC[k].d) return +m[2];
+  }
+  return undefined;
+}
+function valueOf(k) { return k in own ? own[k] : (setValue(k) ?? baseValue(k)); }
+function moved(k) { return valueOf(k) !== baseValue(k); }
+function defineText(p, v) {
+  if (p.t !== 'float') return String(Math.round(v));
+  const s = String(+(+v).toPrecision(6));
+  return /[.e]/.test(s) ? s : s + '.0';
+}
+function ownDefines() {
+  let s = '';
+  for (const k in own) s += '#undef ' + SPEC[k].d + '\n#define ' + SPEC[k].d + ' ' + defineText(SPEC[k], own[k]) + '\n';
+  return s;
+}
+function stepOf(p) { return p.step || (p.t === 'int' ? 1 : (p.max - p.min) / 100); }
+function snap(v, step) {
+  const places = Math.max(0, Math.min(6, Math.ceil(-Math.log10(step)) + 1));
+  return +(Math.round(v / step) * step).toFixed(places);
+}
+// Settings whose value at this point means: work it out from the set.
+const AUTO = { power_light: 0, power_rise: 0, tube_age: -1 };
+function nameOf(p, v) {
+  if (AUTO[p.k] === v) return 'AUTO';
+  if (p.t === 'enum') { const e = p.v.find(([, c]) => c === Math.round(v)); return e ? e[0] : String(v); }
+  if (p.t === 'bool') return v ? 'ON' : 'OFF';
+  return String(+(+v).toFixed(Math.abs(v) >= 100 ? 1 : 3));
+}
+
+let rebuildTimer = 0;
+function rebuildSoon(undo) {
+  clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(() => {
+    if (!glOK) return;
+    try { buildShaders(); }
+    catch (err) { console.error(err); undo(); osdSay('THE SHADER DID NOT COMPILE WITH THAT VALUE, SO IT WAS NOT CHANGED.'); }
+  }, 90);
+}
+function setOwn(k, v) {
+  const before = k in own ? own[k] : undefined;
+  if (v === baseValue(k) && setValue(k) === undefined) delete own[k]; else own[k] = v;
+  const h = host();
+  if (h && h.turn) h.turn(k, k in own ? v : null);
+  rebuildSoon(() => { if (before === undefined) delete own[k]; else own[k] = before; if (glOK) buildShaders(); });
+  osdRefresh();
+}
+function change(k, dir, big) {
+  const p = SPEC[k];
+  let v = valueOf(k);
+  if (p.t === 'enum') {
+    const codes = p.v.map(([, c]) => c), i = codes.indexOf(Math.round(v));
+    v = codes[(Math.max(i, 0) + dir + codes.length) % codes.length];
+  } else if (p.t === 'bool') v = v ? 0 : 1;
+  else {
+    const s = stepOf(p);
+    v = Math.min(p.max, Math.max(p.min, snap(v + dir * s * (big ? 10 : 1), s)));
+    if (p.t === 'int') v = Math.round(v);
+  }
+  setOwn(k, v);
+}
+
+/* ---- presets of one's own ---- */
+function savedAll() { try { return JSON.parse(localStorage.getItem(OWN_KEY)) || {}; } catch (e) { return {}; } }
+function savedPut(all) { try { localStorage.setItem(OWN_KEY, JSON.stringify(all)); return true; } catch (e) { return false; } }
+// Everything that differs from the preset: the menu's changes and the host's.
+function changes() {
+  const out = {};
+  for (const p of CRT.params) if (moved(p.k)) out[p.k] = valueOf(p.k);
+  return out;
+}
+function saveHere() {
+  const all = savedAll();
+  let name = ownName;
+  if (!name || !all[name] || all[name].base !== active) {
+    const stem = 'my-' + active;
+    name = stem;
+    for (let n = 2; all[name]; n++) name = stem + '-' + n;
+  }
+  all[name] = { base: active, edits: changes(), saved: new Date().toISOString().slice(0, 10) };
+  if (!savedPut(all)) { osdSay('THIS BROWSER DOES NOT LET THE PAGE KEEP ANYTHING. SAVE AS A PRESET FILE INSTEAD.'); return; }
+  ownName = name;
+  refreshPresetList();
+  osdSay('KEPT AS ' + name.toUpperCase() + ', UNDER MY PRESETS.');
+}
+function loadSaved(name) {
+  const s = savedAll()[name];
+  if (!s || !CRT.presets[s.base]) { osdSay('THAT PRESET NEEDS A DISPLAY THIS PAGE DOES NOT HAVE.'); return; }
+  const h = host();
+  if (h && h.load) h.load(s.base, s.edits);
+  else { selPreset.value = s.base; switchPreset(s.base); own = { ...s.edits }; if (glOK) buildShaders(); }
+  ownName = name;
+  refreshPresetList();
+  osdSay('LOADED ' + name.toUpperCase() + '.');
+}
+function forget(name) {
+  const all = savedAll();
+  delete all[name];
+  savedPut(all);
+  if (ownName === name) ownName = null;
+  refreshPresetList();
+  osdSay('FORGOT ' + name.toUpperCase() + '.');
+}
+function undoAll() {
+  const h = host();
+  if (h && h.reset) h.reset();
+  else { own = {}; if (glOK) buildShaders(); }
+  ownName = null;
+  osdSay('EVERY SETTING IS BACK TO ' + active.toUpperCase() + '.');
+}
+// A preset file in Monoscope's own format: the values that differ from
+// the defaults, as crtctl writes them with preset --save.
+function exportFile() {
+  const name = ownName || 'my-' + active, page = CRT.presets[active].page || {}, params = {};
+  for (const p of CRT.params) {
+    let j;
+    if (p.k in page && !(p.k in own) && setValue(p.k) === undefined) j = page[p.k];
+    else {
+      const v = valueOf(p.k);
+      j = p.t === 'enum' ? nameOf(p, v) : p.t === 'bool' ? !!v : p.t === 'int' ? Math.round(v) : +(+v).toPrecision(6);
+    }
+    if (p.t === 'float' ? Math.abs(j - p.def) > 1e-9 : j !== p.def) params[p.k] = j;
+  }
+  const docFile = { name, description: 'Made with the on-screen menu, from ' + active + '.', params };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(docFile, null, 2) + '\n'], { type: 'application/json' }));
+  a.download = name + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  osdSay('WROTE ' + name + '.json. PUT IT IN crt/presets AND CHOOSE IT WITH: crtctl preset ' + name);
+}
+function refreshPresetList() {
+  if (!selPreset) return;
+  selPreset.querySelector('optgroup.own')?.remove();
+  const names = Object.keys(savedAll()).sort();
+  if (names.length) {
+    const g = document.createElement('optgroup');
+    g.className = 'own'; g.label = 'My presets';
+    for (const n of names) { const o = document.createElement('option'); o.value = 'own:' + n; o.textContent = n; g.appendChild(o); }
+    selPreset.appendChild(g);
+  }
+  selPreset.value = ownName && names.includes(ownName) ? 'own:' + ownName : active;
+}
+
+/* ---- the menu's pages ---- */
+function osdItems() {
+  if (osd.level === 1) {
+    return CRT.params.filter(p => p.g === GROUPS[osd.group])
+      .map(p => ({ label: p.l, kind: 'param', p, about: p.s }));
+  }
+  if (osd.level === 2) {
+    const all = savedAll(), names = Object.keys(all).sort();
+    if (!names.length) return [{ label: 'NOTHING KEPT YET', kind: 'none',
+      about: 'SAVE AS MY PRESET, on the first page of the menu, keeps the settings here.' }];
+    return names.map(n => ({ label: n.toUpperCase(), kind: 'load', name: n, value: all[n].base,
+      about: 'Made from ' + all[n].base + ' and kept on ' + all[n].saved + '. ENTER loads it, DEL forgets it.' }));
+  }
+  return [
+    ...GROUPS.map(g => ({ label: GROUP_NAME[g] || g.toUpperCase(), kind: 'group', g, value: '›', about: GROUP_ABOUT[g] || '' })),
+    { label: 'MY PRESETS', kind: 'saved', value: String(Object.keys(savedAll()).length),
+      about: 'Presets made with this menu and kept by this browser.' },
+    { label: 'SAVE AS MY PRESET', kind: 'keep',
+      about: 'Keeps the settings on the screen now in this browser, under MY PRESETS and in the list of displays.' },
+    { label: 'SAVE AS A PRESET FILE', kind: 'file',
+      about: 'Writes the settings as a Monoscope preset file. Put it in the presets folder of Monoscope (crt/presets) and choose it with crtctl preset NAME.' },
+    { label: 'UNDO MY CHANGES', kind: 'undo', about: 'Returns every setting to the preset ' + active + '.' },
+    { label: 'CLOSE THE MENU', kind: 'close', about: 'M and ESC close the menu as well.' },
+  ];
+}
+function osdSay(text) {
+  osd.note = text; osd.until = performance.now() + 6000;
+  osdRefresh(); setTimeout(osdRefresh, 6100);
+}
+function osdRefresh() { docDirty = true; }
+function osdToggle(open) {
+  osd.open = open === undefined ? !osd.open : !!open;
+  if (osd.open) { osd.level = 0; osd.at = 0; osd.top = 0; }
+  if (typeof btnMenu !== 'undefined' && btnMenu) btnMenu.classList.toggle('on', osd.open);
+  const h = host();
+  if (h && h.menu) h.menu(osd.open);
+  osdRefresh();
+  return osd.open;
+}
+function osdEnter(it) {
+  if (!it) return;
+  if (it.kind === 'group') { osd.back = osd.at; osd.group = GROUPS.indexOf(it.g); osd.level = 1; osd.at = 0; osd.top = 0; }
+  else if (it.kind === 'saved') { osd.back = osd.at; osd.level = 2; osd.at = 0; osd.top = 0; }
+  else if (it.kind === 'param') { if (it.p.t === 'enum' || it.p.t === 'bool') change(it.p.k, 1, false); }
+  else if (it.kind === 'keep') saveHere();
+  else if (it.kind === 'file') exportFile();
+  else if (it.kind === 'undo') undoAll();
+  else if (it.kind === 'close') osdToggle(false);
+  else if (it.kind === 'load') loadSaved(it.name);
+  osdRefresh();
+}
+function osdBack() {
+  if (osd.level > 0) { osd.level = 0; osd.at = osd.back; osd.top = 0; } else osdToggle(false);
+  osdRefresh();
+}
+function osdKey(e) {
+  const k = e.key;
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (!osd.open) { if (k === 'm' || k === 'M') { osdToggle(true); return true; } return false; }
+  const items = osdItems(), it = items[osd.at], n = items.length;
+  if (k === 'ArrowDown') osd.at = (osd.at + 1) % n;
+  else if (k === 'ArrowUp') osd.at = (osd.at - 1 + n) % n;
+  else if (k === 'PageDown') osd.at = Math.min(n - 1, osd.at + 8);
+  else if (k === 'PageUp') osd.at = Math.max(0, osd.at - 8);
+  else if (k === 'Home') osd.at = 0;
+  else if (k === 'End') osd.at = n - 1;
+  else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    const d = k === 'ArrowLeft' ? -1 : 1;
+    if (it.kind === 'param') change(it.p.k, d, e.shiftKey);
+    else if (d > 0 && (it.kind === 'group' || it.kind === 'saved')) osdEnter(it);
+    else if (d < 0 && osd.level > 0) osdBack();
+  }
+  else if (k === 'Enter' || k === ' ') osdEnter(it);
+  else if (k === 'Escape' || k === 'Backspace') osdBack();
+  else if (k === 'm' || k === 'M') osdToggle(false);
+  else if ((k === 'Delete' || k === 'x') && it.kind === 'load') forget(it.name);
+  else return false;
+  osdRefresh();
+  return true;
+}
+
+/* ---- painting, in the pixels of the signal ---- */
+function wrapText(g, text, width, max) {
+  const words = String(text).split(/\s+/).filter(Boolean), out = [];
+  let line = '', cut = false;
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (line && g.measureText(t).width > width) {
+      out.push(line); line = w;
+      if (out.length === max) { cut = true; break; }
+    } else line = t;
+  }
+  if (!cut && line) out.push(line);
+  if (cut) out[max - 1] = out[max - 1].replace(/\s*\S*$/, '') + ' …';
+  return out;
+}
+function osdPaint(g) {
+  osd.rows = [];
+  if (!osd.open) return;
+  const items = osdItems();
+  osd.at = Math.max(0, Math.min(items.length - 1, osd.at));
+  const u = Math.max(11, Math.round(Math.min(H / 27, W / 40)));
+  const rh = Math.round(u * 1.55), pad = Math.round(u * 0.9), th = Math.round(rh * 1.25);
+  const bw = Math.round(Math.min(W - 2 * u, u * 36));
+  const n = Math.min(items.length, Math.max(4, Math.floor(H * 0.5 / rh)));
+  if (osd.at < osd.top) osd.top = osd.at;
+  if (osd.at >= osd.top + n) osd.top = osd.at - n + 1;
+  osd.top = Math.max(0, Math.min(osd.top, items.length - n));
+  const small = Math.round(u * 0.8), sl = Math.round(small * 1.35), keep = 4;
+  const saying = osd.note && performance.now() < osd.until;
+  g.save();
+  g.font = small + 'px ' + MONO;
+  const help = wrapText(g, saying ? osd.note : items[osd.at].about, bw - 2 * pad, keep);
+  const bh = th + n * rh + pad + (keep + 1.5) * sl + pad;
+  const x0 = Math.round((W - bw) / 2), y0 = Math.round((H - bh) / 2);
+  g.textBaseline = 'middle';
+  g.fillStyle = '#071029'; g.fillRect(x0, y0, bw, bh);
+  g.strokeStyle = '#7fd0ff'; g.lineWidth = Math.max(2, Math.round(u / 7));
+  g.strokeRect(x0, y0, bw, bh);
+  g.fillStyle = '#7fd0ff'; g.fillRect(x0, y0, bw, th);
+  g.fillStyle = '#04101e'; g.font = 'bold ' + u + 'px ' + MONO;
+  const title = osd.level === 1 ? GROUP_NAME[GROUPS[osd.group]] || GROUPS[osd.group].toUpperCase()
+    : osd.level === 2 ? 'MY PRESETS' : 'MENU';
+  g.fillText(title, x0 + pad, y0 + th / 2);
+  g.font = u * 0.8 + 'px ' + MONO; g.textAlign = 'right';
+  g.fillText((ownName || active).toUpperCase().slice(0, 30), x0 + bw - pad, y0 + th / 2);
+  g.textAlign = 'left';
+  for (let r = 0; r < n; r++) {
+    const i = osd.top + r, it = items[i], y = y0 + th + r * rh, sel = i === osd.at;
+    if (sel) { g.fillStyle = '#ffd25a'; g.fillRect(x0 + 4, y + 2, bw - 8, rh - 4); }
+    const fg = sel ? '#1a1204' : '#e8f1ff';
+    g.fillStyle = fg; g.font = (sel ? 'bold ' : '') + u + 'px ' + MONO;
+    g.fillText((it.kind === 'param' && moved(it.p.k) ? '• ' : '  ') + it.label, x0 + pad, y + rh / 2);
+    const vx = x0 + Math.round(bw * 0.56), vw = x0 + bw - pad - vx, row = { i, x: x0, y, w: bw, h: rh, vx, vw };
+    g.textAlign = 'right';
+    if (it.kind === 'param') {
+      const p = it.p, v = valueOf(p.k);
+      if (p.t === 'float' || p.t === 'int') {
+        const tw = Math.round(vw * 0.34), bwid = vw - tw - Math.round(u * 0.5);
+        const f = Math.max(0, Math.min(1, (v - p.min) / ((p.max - p.min) || 1)));
+        g.fillStyle = sel ? 'rgba(26, 18, 4, 0.3)' : 'rgba(127, 208, 255, 0.22)';
+        g.fillRect(vx, y + rh * 0.32, bwid, rh * 0.36);
+        g.fillStyle = sel ? '#1a1204' : '#7fd0ff';
+        g.fillRect(vx, y + rh * 0.32, Math.max(2, Math.round(bwid * f)), rh * 0.36);
+        row.bar = [vx, bwid];
+        g.fillStyle = fg; g.fillText(nameOf(p, v), x0 + bw - pad, y + rh / 2);
+      } else {
+        g.fillText(p.t === 'enum' ? '‹ ' + nameOf(p, v).toUpperCase() + ' ›' : nameOf(p, v), x0 + bw - pad, y + rh / 2);
+      }
+    } else if (it.value != null) g.fillText(it.value.toUpperCase(), x0 + bw - pad, y + rh / 2);
+    g.textAlign = 'left';
+    osd.rows.push(row);
+  }
+  g.fillStyle = '#7fd0ff';
+  if (osd.top > 0) g.fillText('▲', x0 + pad * 0.2, y0 + th + rh * 0.5);
+  if (osd.top + n < items.length) g.fillText('▼', x0 + pad * 0.2, y0 + th + (n - 0.5) * rh);
+  let hy = y0 + th + n * rh + pad;
+  g.font = small + 'px ' + MONO; g.fillStyle = saying ? '#ffd25a' : '#b9cbe6';
+  for (const line of help) { g.fillText(line, x0 + pad, hy + sl / 2); hy += sl; }
+  g.fillStyle = '#7fd0ff';
+  g.fillText(osd.level === 2 ? '↑↓ CHOOSE   ENTER LOAD   DEL FORGET   ESC BACK'
+    : '↑↓ CHOOSE   ←→ ADJUST   ENTER OPEN   ESC BACK', x0 + pad, y0 + bh - pad - sl / 2);
+  g.restore();
+}
+
+/* ---- the pointer, through the glass ---- */
+// Where a point of the screen shows the signal: the deflection geometry of
+// the display pass (crt-display warpToContent), for a set that has warmed
+// up, in pixels of the signal. Also for a host that forwards the pointer.
+function toSignal(cx, cy) {
+  const r = tube.getBoundingClientRect(), v = k => valueOf(k);
+  let x = (cx - r.left) / r.width * 2 - 1, y = (1 - (cy - r.top) / r.height) * 2 - 1;
+  const a = v('rotation'), rc = Math.cos(a), rs = Math.sin(a);
+  [x, y] = [rc * x + rs * y, -rs * x + rc * y];
+  x += v('parallelogram') * y;
+  x *= 1 + v('trapezoid') * y;
+  const mode = Math.round(v('geom_mode'));
+  if (mode !== 0) {
+    const w = 1 / Math.max(v('curve_radius'), 1), wx = 0.18 * w, wy = 0.24 * w;
+    if (mode === 1) x *= 1 + wx * y * y;
+    else [x, y] = [x * (1 + wx * y * y), y * (1 + wy * x * x)];
+  }
+  x *= 1 + v('pincushion') * (y * y - 0.5) * 2;
+  const k = 1 + v('overscan');
+  x = x / Math.max(v('h_size') * k, 1e-4) - v('h_pos') * 2;
+  y = y / Math.max(v('v_size') * k, 1e-4) - v('v_pos') * 2;
+  return [(x * 0.5 + 0.5) * W, (1 - (y * 0.5 + 0.5)) * H];
+}
+function osdRowAt(cx, cy) {
+  const [x, y] = toSignal(cx, cy);
+  const row = osd.rows.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+  return row ? { row, x } : null;
+}
+function osdBar(row, x) {
+  const p = osdItems()[row.i].p, f = Math.max(0, Math.min(1, (x - row.bar[0]) / row.bar[1]));
+  let v = snap(p.min + f * (p.max - p.min), stepOf(p));
+  if (p.t === 'int') v = Math.round(v);
+  if (v !== valueOf(p.k)) setOwn(p.k, v);
+}
+stage.addEventListener('pointerdown', (e) => {
+  if (!osd.open) return;
+  const hit = osdRowAt(e.clientX, e.clientY);
+  if (!hit) return;
+  e.preventDefault();
+  const { row, x } = hit, it = osdItems()[row.i];
+  osd.at = row.i;
+  if (it.kind === 'param') {
+    if (row.bar && x >= row.bar[0] - 6 && x <= row.bar[0] + row.bar[1] + 6) {
+      osd.drag = row; stage.setPointerCapture?.(e.pointerId); osdBar(row, x);
+    } else if (row.bar == null && x >= row.vx) change(it.p.k, x < row.vx + row.vw / 2 ? -1 : 1, false);
+  } else osdEnter(it);
+  osdRefresh();
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!osd.drag || !(e.buttons & 1)) return;
+  osdBar(osd.drag, toSignal(e.clientX, e.clientY)[0]);
+});
+stage.addEventListener('pointerup', () => { osd.drag = null; });
+function osdWheel(e) {
+  const items = osdItems();
+  osd.at = Math.max(0, Math.min(items.length - 1, osd.at + Math.sign(e.deltaY)));
+  osdRefresh();
+}
+
+/* ======================================================================
    WebGL2 pipeline: content canvas -> [pass A: phosphor-state, RGBA16F
    ping-pong self-feedback] -> [pass B: crt-display -> default FB].
    ====================================================================== */
@@ -670,16 +1108,20 @@ function fragSource(pass) {
       if (m) extra += '#undef ' + m[1] + '\n#define ' + m[1] + ' ' + m[2] + '\n';
     }
   }
+  extra += ownDefines();
   return PRELUDE + pv.defines + nonceDefines() + extra +
     (pass === 'state' ? CRT.bodyState + MAIN_STATE
                       : CRT.bodyDisplay + MAIN_DISPLAY);
 }
 
 function buildShaders() {
+  const st = makeProgram(fragSource('state'));
+  let di;
+  try { di = makeProgram(fragSource('display')); }
+  catch (err) { gl.deleteProgram(st.p); throw err; }
   if (progState) gl.deleteProgram(progState.p);
   if (progDisplay) gl.deleteProgram(progDisplay.p);
-  progState = makeProgram(fragSource('state'));
-  progDisplay = makeProgram(fragSource('display'));
+  progState = st; progDisplay = di;
 }
 
 function initGL() {
@@ -753,6 +1195,7 @@ function uploadDoc() {
      host renderer/GL. */
   fctx.setTransform(1, 0, 0, -1, 0, H);
   fctx.drawImage(doc, 0, 0);
+  osdPaint(fctx);
   fctx.setTransform(1, 0, 0, 1, 0, 0);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, contentTex);
@@ -864,6 +1307,7 @@ function doErase() { nErase++; buildShaders(); }
 function switchPreset(name) {
   if (!CRT.presets[name]) return;
   active = name; power = true;
+  own = {}; ownName = null;
   btnPower.classList.remove('off');
   relayout();
   if (glOK) { zeroState(); buildShaders(); }
@@ -879,11 +1323,13 @@ function fallbackMode() {
 /* ---------------- input ---------------- */
 stage.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (osd.open) { osdWheel(e); return; }
   const dy = e.deltaMode === 1 ? e.deltaY * LH : e.deltaY;
   scrollBy(dy);
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {
+  if (osdKey(e)) { e.preventDefault(); return; }
   const page = H - 2 * LH;
   let dy = null;
   if (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) dy = page;
@@ -895,7 +1341,12 @@ window.addEventListener('keydown', (e) => {
   if (dy !== null) { e.preventDefault(); scrollBy(dy); }
 });
 
-selPreset.addEventListener('change', () => switchPreset(selPreset.value));
+selPreset.addEventListener('change', () => {
+  const v = selPreset.value;
+  if (v.startsWith('own:')) loadSaved(v.slice(4));
+  else { switchPreset(v); refreshPresetList(); }
+});
+btnMenu.addEventListener('click', () => osdToggle());
 btnPower.addEventListener('click', doPower);
 btnDegauss.addEventListener('click', doDegauss);
 btnErase.addEventListener('click', doErase);
@@ -937,9 +1388,15 @@ function boot() {
     selPreset.appendChild(o);
   }
   selPreset.value = active;
+  refreshPresetList();
   sizeCanvas();
   relayout();
   if (Q.has('scroll')) scrollBy(parseFloat(Q.get('scroll')) || 0);
+  if (Q.has('menu')) {                  /* ?menu or ?menu=GROUP, for screenshots */
+    osdToggle(true);
+    const g = GROUPS.indexOf(Q.get('menu'));
+    if (g >= 0) { osd.group = g; osd.level = 1; }
+  }
   if (Q.has('pattern')) testPattern();
   if (!initGL()) { fallbackMode(); drawDoc(); return; }
   try {
@@ -981,7 +1438,8 @@ def main():
         pv = pj.get("params", {})
         font_pt = pj.get("terminal", {}).get("font-size")
         presets[name] = {
-            "defines": define_block(params, pv),
+            "defines": define_block(params, pv, BROWSER),
+            "page": {k: pv.get(k, params[k]["default"]) for k in BROWSER},
             "desc": pj.get("description", ""),
             "font": round(font_pt * 4 / 3) if font_pt else None,
         }
@@ -991,6 +1449,8 @@ def main():
         "bodyState": adapt_body(load_template("state")),
         "bodyDisplay": adapt_body(load_template("display")),
         "presets": presets,
+        "params": menu_params(params),
+        "groups": [[g, t] for g, t in load_groups().items() if g != "system"],
         "order": names,
         "default": default,
         "docs": build_docs(),
