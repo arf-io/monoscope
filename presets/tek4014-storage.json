@@ -29,6 +29,11 @@
     "dvst_hold_dim": true,
     "dvst_write_rate": 1.0,
     "burnin_rate": 0.15,
-    "burnin_visibility": 0.4
+    "burnin_visibility": 0.4,
+    "power_light": 16.0,
+    "power_rise": 10.0,
+    "power_off": "auto",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   }
 }

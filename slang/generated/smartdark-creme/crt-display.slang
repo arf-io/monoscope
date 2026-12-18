@@ -65,7 +65,12 @@
 #pragma parameter crt_pdp_dither "PDP DITHER" 0.35 0.0 1.0 0.01
 #pragma parameter crt_pdp_contour "PDP CONTOUR" 0.4 0.0 1.0 0.01
 #pragma parameter crt_pdp_black_floor "PDP FLOOR" 0.002 0.0 0.01 0.0002
+#pragma parameter crt_power_light "FIRST LIGHT" 4.0 0.0 60.0 0.5
+#pragma parameter crt_power_rise "FULL PICTURE" 1.0 0.0 40.0 0.5
+#pragma parameter crt_power_glow "AFTERGLOW" 1.0 0.2 5.0 0.05
+#pragma parameter crt_tube_age "TUBE AGE" 0.0 -1.0 1.0 0.05
 #define CRT_PARAMS_INJECTED 1
+#define CRT_AUTO_DEGAUSS 1
 #define CRT_BURNIN_VINTAGE 0.0
 #define CRT_DAMPER_WIRES 0
 #define CRT_DEBUG_STATE 0
@@ -81,7 +86,9 @@
 #define CRT_PHOSPHOR 0
 #define CRT_POST_TEST 0
 #define CRT_POWER_NONCE 1
+#define CRT_POWER_OFF 4
 #define CRT_POWER_ON 1
+#define CRT_POWER_START 0
 #define CRT_ROLLING_SCAN 0
 #define CRT_SMOOTH_SCROLL 0
 #define CRT_VECTOR_MODE 0
@@ -157,6 +164,10 @@ layout(std140, set = 0, binding = 0) uniform UBO
     float crt_pdp_dither;
     float crt_pdp_contour;
     float crt_pdp_black_floor;
+    float crt_power_light;
+    float crt_power_rise;
+    float crt_power_glow;
+    float crt_tube_age;
 } params;
 #define global params
 #define CRT_BRIGHTNESS params.crt_brightness
@@ -223,6 +234,10 @@ layout(std140, set = 0, binding = 0) uniform UBO
 #define CRT_PDP_DITHER params.crt_pdp_dither
 #define CRT_PDP_CONTOUR params.crt_pdp_contour
 #define CRT_PDP_BLACK_FLOOR params.crt_pdp_black_floor
+#define CRT_POWER_LIGHT params.crt_power_light
+#define CRT_POWER_RISE params.crt_power_rise
+#define CRT_POWER_GLOW params.crt_power_glow
+#define CRT_TUBE_AGE params.crt_tube_age
 #pragma stage vertex
 layout(location = 0) in vec4 Position;
 layout(location = 1) in vec2 TexCoord;

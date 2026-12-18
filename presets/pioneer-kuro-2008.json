@@ -34,6 +34,11 @@
     "hum_amp": 0.0,
     "emi_wobble": 0.0,
     "misconvergence": 0.0,
-    "hv_breathing": 0.0
+    "hv_breathing": 0.0,
+    "power_light": 7.0,
+    "power_rise": 0.12,
+    "power_off": "auto",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   }
 }

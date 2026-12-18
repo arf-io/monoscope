@@ -66,7 +66,12 @@
 #pragma parameter crt_pdp_dither "PDP DITHER" 0.35 0.0 1.0 0.01
 #pragma parameter crt_pdp_contour "PDP CONTOUR" 0.4 0.0 1.0 0.01
 #pragma parameter crt_pdp_black_floor "PDP FLOOR" 0.002 0.0 0.01 0.0002
+#pragma parameter crt_power_light "FIRST LIGHT" 7.0 0.0 60.0 0.5
+#pragma parameter crt_power_rise "FULL PICTURE" 5.0 0.0 40.0 0.5
+#pragma parameter crt_power_glow "AFTERGLOW" 1.0 0.2 5.0 0.05
+#pragma parameter crt_tube_age "TUBE AGE" 0.7 -1.0 1.0 0.05
 #define CRT_PARAMS_INJECTED 1
+#define CRT_AUTO_DEGAUSS 1
 #define CRT_BURNIN_VINTAGE 0.0
 #define CRT_DAMPER_WIRES 3
 #define CRT_DEBUG_STATE 0
@@ -82,7 +87,9 @@
 #define CRT_PHOSPHOR 0
 #define CRT_POST_TEST 0
 #define CRT_POWER_NONCE 1
+#define CRT_POWER_OFF 3
 #define CRT_POWER_ON 1
+#define CRT_POWER_START 0
 #define CRT_ROLLING_SCAN 0
 #define CRT_SMOOTH_SCROLL 0
 #define CRT_VECTOR_MODE 0
@@ -158,6 +165,10 @@ layout(std140, set = 0, binding = 0) uniform UBO
     float crt_pdp_dither;
     float crt_pdp_contour;
     float crt_pdp_black_floor;
+    float crt_power_light;
+    float crt_power_rise;
+    float crt_power_glow;
+    float crt_tube_age;
 } params;
 #define global params
 #define CRT_BRIGHTNESS params.crt_brightness
@@ -224,6 +235,10 @@ layout(std140, set = 0, binding = 0) uniform UBO
 #define CRT_PDP_DITHER params.crt_pdp_dither
 #define CRT_PDP_CONTOUR params.crt_pdp_contour
 #define CRT_PDP_BLACK_FLOOR params.crt_pdp_black_floor
+#define CRT_POWER_LIGHT params.crt_power_light
+#define CRT_POWER_RISE params.crt_power_rise
+#define CRT_POWER_GLOW params.crt_power_glow
+#define CRT_TUBE_AGE params.crt_tube_age
 #pragma stage vertex
 layout(location = 0) in vec4 Position;
 layout(location = 1) in vec2 TexCoord;
@@ -705,8 +720,10 @@ float measureVectorDensity() {
 #endif
 
 // 0 for late flat-ish glass, 1 for the round-faced tubes of about 1950.
+// TUBE AGE names it; -1 takes it from the curvature of the glass.
 float tubeAge() {
-    return 1.0 - smoothstep(1.5, 2.6, CRT_CURVE_RADIUS);
+    return CRT_TUBE_AGE >= 0.0 ? clamp(CRT_TUBE_AGE, 0.0, 1.0)
+                               : 1.0 - smoothstep(1.5, 2.6, CRT_CURVE_RADIUS);
 }
 
 // Cathode wear, 0 new to 1 tired.
@@ -779,6 +796,10 @@ PowerOn powerOnAt(float t, float nonce) {
   #endif
 #endif
 
+    // A set's own times, where its preset names them (FIRST LIGHT, FULL PICTURE).
+    if (CRT_POWER_LIGHT > 0.0) s.tLight = CRT_POWER_LIGHT * ws * jit;
+    if (CRT_POWER_RISE > 0.0) s.tRise = CRT_POWER_RISE * ws;
+
     float k = (t - s.tLight) / max(s.tRise, 1e-3);
 #if CRT_MONO || PWR_TECH == PWR_PLASMA
     s.gun = vec3(smoothstep(0.0, 1.0, k));
@@ -830,15 +851,34 @@ PowerOn powerOnAt(float t, float nonce) {
 // Built-in degaussing arrived with the 1964 colour chassis. Round-faced
 // colour tubes before that were degaussed by hand, and a monochrome tube has
 // no shadow mask to magnetise.
+// DEGAUSS AT ON can say so for any colour set.
 float autoDegauss(float seq, float kept) {
-#if CRT_MONO || PWR_TECH == PWR_PLASMA
+#if CRT_MONO || PWR_TECH == PWR_PLASMA || CRT_AUTO_DEGAUSS == 2
     return 0.0;
 #else
-    float fitted = step(1.8, CRT_CURVE_RADIUS);
+  #if CRT_AUTO_DEGAUSS == 1
+    float fitted = 1.0;
+  #else
+    // A curve radius of 1.8, about 1964.
+    float fitted = step(tubeAge(), 0.8175);
+  #endif
     // The thermistor needs to cool before the coil can fire again.
     return fitted * kept * exp(-seq / max(1.1 * CRT_WARMUP_TIME_SCALE, 1e-3));
 #endif
 }
+
+// The switch-off picture of a raster tube: SWITCH-OFF, or worked out from ERA.
+#if CRT_POWER_OFF != 0
+  #define PWR_OFF CRT_POWER_OFF
+#elif CRT_ERA == 0
+  #define PWR_OFF 1
+#elif CRT_ERA == 1 && CRT_MONO
+  #define PWR_OFF 2
+#elif CRT_ERA == 1
+  #define PWR_OFF 3
+#else
+  #define PWR_OFF 4
+#endif
 
 #if PWR_TECH == PWR_RASTER || PWR_TECH == PWR_INSTRUMENT || PWR_TECH == PWR_XY
 // The beam after the switch is opened. Deflection, EHT and cathode each have
@@ -864,7 +904,7 @@ PowerOff powerOffAt(float t, float nonce) {
     // the figures are still drawing in. Early consumer sets leave a faint dot.
     s.span = vec2(exp(-t * t / 0.06));
     s.beam = 1.0 - smoothstep(0.0, 0.06, t);
-    s.ember = 0.5 * age * exp(-t / 0.6);
+    s.ember = 0.5 * age * exp(-t / (0.6 * CRT_POWER_GLOW));
 #elif PWR_TECH == PWR_INSTRUMENT
   #if CRT_P7_CASCADE
     s.beam = 1.0 - smoothstep(0.0, 0.05, t);    // long afterglow does the rest
@@ -876,10 +916,10 @@ PowerOff powerOffAt(float t, float nonce) {
     s.beam = kv * kv * (1.0 - smoothstep(0.0, 0.09, t));
     s.spot = 0.006 / kv;
   #endif
-#elif CRT_ERA == 0
+#elif PWR_OFF == 1
     // Frame scan dies at once, line scan a fraction of a second later, and
     // the charged tube keeps pulling electrons off a hot cathode: the dot.
-    float fade = mix(0.30, 0.85, age);
+    float fade = mix(0.30, 0.85, age) * CRT_POWER_GLOW;
   #if !CRT_MONO
     fade *= 0.6;
   #endif
@@ -887,15 +927,15 @@ PowerOff powerOffAt(float t, float nonce) {
     s.span.x = exp(-pow(max(t - 0.05, 0.0) / 0.16, 2.0));
     s.beam = exp(-t / fade);
     s.spot = 0.007 + 0.020 * (1.0 - exp(-t / (2.5 * fade)));
-#elif CRT_ERA == 1 && CRT_MONO
+#elif PWR_OFF == 2
     // Data monitors of the period have no beam dump either, only less EHT.
     // The frame scan is taken as stopping between two fields, so a slow
     // phosphor keeps the last page it was given.
     s.span.y = t < 5e-5 ? 1.0 : 0.004;
     s.span.x = exp(-pow(max(t - 0.03, 0.0) / 0.10, 2.0));
-    s.beam = exp(-t / 0.16);
+    s.beam = exp(-t / (0.16 * CRT_POWER_GLOW));
     s.spot = 0.006 + 0.012 * (1.0 - exp(-t / 0.5));
-#elif CRT_ERA == 1
+#elif PWR_OFF == 3
     // The tube is driven hard on to empty the EHT. The picture washes out,
     // closes to a bright line, and the charge is gone before a dot can form.
     float dump = mix(0.055, 0.10, CRT_HV_BREATHING);
@@ -904,7 +944,7 @@ PowerOff powerOffAt(float t, float nonce) {
     s.span.x = exp(-t * t / 0.12);
     s.beam = (1.0 + 0.6 * s.wash) * exp(-t / dump);
     s.spot = 0.008 + 0.02 * smoothstep(0.1, 0.5, t);
-    s.ember = 0.10 * smoothstep(0.15, 0.5, t) * exp(-t / 1.8);
+    s.ember = 0.10 * smoothstep(0.15, 0.5, t) * exp(-t / (1.8 * CRT_POWER_GLOW));
 #else
     // Tightly regulated sets blank the guns while the scan is still running.
     // The rest empty the EHT through a raster that shrinks for about 0.12 s.
@@ -919,7 +959,7 @@ PowerOff powerOffAt(float t, float nonce) {
     s.beam = mix((1.0 - smoothstep(0.06, 0.16, t)),
                  1.0 - smoothstep(0.0, 0.04, t), clean);
   #if !CRT_MONO
-    s.ember = 0.02 * smoothstep(0.1, 0.6, t) * exp(-t / 2.2);
+    s.ember = 0.02 * smoothstep(0.1, 0.6, t) * exp(-t / (2.2 * CRT_POWER_GLOW));
   #endif
 #endif
     return s;
@@ -1022,9 +1062,15 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     if (!initialized) {
         // First frame after shader load / resize: treat as a power event
         // so a fresh Ghostty plays the era-correct warmup. (A real CRT
-        // blanks and resyncs on a mode change too.)
+        // blanks and resyncs on a mode change too.) START warm: as if the
+        // set had been running for an hour.
+#if CRT_POWER_START == 1
+        seqClock = 1.0e4;
+        warmClock = 3600.0;
+#else
         seqClock = 0.0;
         warmClock = 0.0;
+#endif
         degaussClock = 1000.0;
         storedPowerNonce = float(CRT_POWER_NONCE);
         storedDegaussNonce = float(CRT_DEGAUSS_NONCE);

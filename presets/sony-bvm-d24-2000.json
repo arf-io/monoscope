@@ -29,6 +29,11 @@
     "damper_wires": "two",
     "glass_tint": 0.5,
     "bezel": 0.15,
-    "flicker": 0.0
+    "flicker": 0.0,
+    "power_light": 4.0,
+    "power_rise": 1.0,
+    "power_off": "blank",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

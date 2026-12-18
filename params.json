@@ -10,7 +10,8 @@
     "phosphor": "Phosphor chemistry: emission color and persistence",
     "artifacts": "Electrical artifacts, sync, and environment",
     "burnin": "Coulomb-aging burn-in accumulation",
-    "system": "Power state and panel-internal values (not knobs)"
+    "system": "Power state and panel-internal values (not knobs)",
+    "power": "Switching on and off: how this set comes to life and how it dies away"
   },
   "params": {
     "brightness": {
@@ -855,7 +856,7 @@
         "ss80s": 1,
         "modern90s": 2
       },
-      "group": "artifacts",
+      "group": "power",
       "label": "ERA",
       "knob": "selector",
       "desc": "Power supply generation, which sets how the display switches on and off. tube60s: valve heaters and a late EHT rectifier, a narrow dim picture that fills out, then a line and a lingering dot at switch-off. ss80s: the picture fades up in place; colour sets flash and close to a line. modern90s: quick start, guns blanked at switch-off.",
@@ -868,7 +869,7 @@
       "min": 0.02,
       "max": 1.0,
       "step": 0.01,
-      "group": "artifacts",
+      "group": "power",
       "label": "WARMUP RATE",
       "knob": "rotary",
       "desc": "Time compression of thermal effects. 1.0 = real time (3 to 24 s to first light depending on the set, then about 5 min of brightness drift); default 0.15 keeps the sequence visible but short.",
@@ -1922,6 +1923,104 @@
           "effect": "no effect - plasma only"
         }
       ]
+    },
+    "power_light": {
+      "define": "CRT_POWER_LIGHT",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 60.0,
+      "step": 0.5,
+      "group": "power",
+      "label": "FIRST LIGHT",
+      "knob": "rotary",
+      "desc": "Seconds from switch-on to the first light, at WARMUP RATE 1.0. 0 works it out from the set: valve sets 12 to 24 s, solid-state sets 7 to 12 s, late sets 3 to 7 s, plasma panels about 7 s.",
+      "help": "How long this set stays dark after the switch, at WARMUP RATE 1.0. A valve chassis waits for its valves and then for the EHT rectifier, whose heater the line stage feeds; a solid-state set waits only for the cathode of the tube. 0 works it out from the technology, ERA, TUBE AGE and the wear of the cathode (PRE-AGED). Each switch-on varies by a few per cent."
+    },
+    "power_rise": {
+      "define": "CRT_POWER_RISE",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 40.0,
+      "step": 0.5,
+      "group": "power",
+      "label": "FULL PICTURE",
+      "knob": "rotary",
+      "desc": "Seconds from the first light to a full, steady picture, at WARMUP RATE 1.0. 0 works it out from the set.",
+      "help": "How long the picture takes to grow from the first glow to full brightness, size and focus, at WARMUP RATE 1.0. Valve sets fill out from a dim, narrow, soft picture; solid-state sets fade up in place; late grille tubes come up quickly and balanced. 0 works it out from the set."
+    },
+    "power_off": {
+      "define": "CRT_POWER_OFF",
+      "type": "enum",
+      "default": "auto",
+      "values": {
+        "auto": 0,
+        "dot": 1,
+        "hold": 2,
+        "dump": 3,
+        "blank": 4
+      },
+      "group": "power",
+      "label": "SWITCH-OFF",
+      "knob": "selector",
+      "desc": "What a raster tube shows when it is switched off. dot: the frame collapses to a line, the line to a dot, and the dot fades as the charge drains (valve sets). hold: the frame stops between fields and a slow phosphor keeps the last page (data monitors). dump: the tube is driven hard on to empty its charge, so the picture washes out and closes to a bright line. blank: the guns are blanked while the scan still runs. auto chooses from ERA and the tube.",
+      "help": "The switch-off picture of a raster tube. dot: no beam dump; frame scan dies at once, line scan a fraction of a second later, and the charged tube keeps pulling electrons off a hot cathode. hold: a data monitor with no beam dump; the frame stops between fields. dump: the maker drove the tube hard on to empty the EHT while there was still some scan, which gives a white flash closing to a bright line. blank: tightly regulated late sets blank the guns at once. XY, storage and plasma displays have their own switch-off and ignore this. Sources: research/power-sequences-dossier.md."
+    },
+    "power_glow": {
+      "define": "CRT_POWER_GLOW",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 5.0,
+      "step": 0.05,
+      "group": "power",
+      "label": "AFTERGLOW",
+      "knob": "rotary",
+      "desc": "How long the switch-off dot and the glow of the still-hot cathodes last, as a multiple of what this set would show.",
+      "help": "Scales how long the light lasts after switch-off: the dot of a valve set, the page a data monitor keeps, the glow of the three cathodes in a colour set. Sets without a bleeder resistor held their charge, and the dot, for a long time."
+    },
+    "auto_degauss": {
+      "define": "CRT_AUTO_DEGAUSS",
+      "type": "enum",
+      "default": "auto",
+      "values": {
+        "auto": 0,
+        "on": 1,
+        "off": 2
+      },
+      "group": "power",
+      "label": "DEGAUSS AT ON",
+      "knob": "selector",
+      "desc": "Whether a colour tube is demagnetised at switch-on, with the thump of the coil. auto: colour sets with a tube younger than about 1964 (from TUBE AGE). A monochrome tube has no mask and never is.",
+      "help": "Automatic degaussing reached the industry in 1964 and runs each time the set is switched on; before that a serviceman did it by hand. A thermistor ramps the coil current down and must cool for minutes before the coil can do its full work again, so a quick restart hardly degausses. Monochrome tubes have no shadow mask and no coil."
+    },
+    "tube_age": {
+      "define": "CRT_TUBE_AGE",
+      "type": "float",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "step": 0.05,
+      "group": "power",
+      "label": "TUBE AGE",
+      "knob": "rotary",
+      "desc": "How old the design of the tube is: 0 for the flat glass of the 1990s, 1 for the round tubes of about 1950. -1 works it out from CURVE RADIUS.",
+      "help": "The age of the tube design. An older tube heats longer, leaves a longer switch-off dot, and a colour tube older than about 1964 has no built-in degaussing. -1 takes it from the curvature of the glass, which stands in for the age: a portable with flat glass would be read as newer than it is."
+    },
+    "power_start": {
+      "define": "CRT_POWER_START",
+      "type": "enum",
+      "default": "cold",
+      "values": {
+        "cold": 0,
+        "warm": 1
+      },
+      "group": "power",
+      "label": "START",
+      "knob": "selector",
+      "desc": "How a freshly loaded shader starts: cold plays the switch-on sequence; warm starts as a set that has been running for an hour.",
+      "help": "cold: a fresh load plays the full switch-on of this set, as Ghostty does when a terminal opens. warm: the set has been on for an hour, and the power button then shows the real sequence."
     }
   }
 }

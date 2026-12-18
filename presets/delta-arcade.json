@@ -30,7 +30,12 @@
     "noise": 0.008,
     "flicker": 0.01,
     "bezel": 0.55,
-    "warmup_time_scale": 0.2
+    "warmup_time_scale": 0.2,
+    "power_light": 13.0,
+    "power_rise": 9.0,
+    "power_off": "dot",
+    "auto_degauss": "on",
+    "tube_age": 0.2
   },
   "terminal": {
     "font-size": 26

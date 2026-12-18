@@ -26,7 +26,12 @@
     "emi_wobble": 0.25,
     "flicker": 0.008,
     "bezel": 0.6,
-    "warmup_time_scale": 0.25
+    "warmup_time_scale": 0.25,
+    "power_light": 12.0,
+    "power_rise": 8.0,
+    "power_off": "auto",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   },
   "terminal": {
     "font-size": 26

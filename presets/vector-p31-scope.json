@@ -32,7 +32,12 @@
     "noise": 0.004,
     "misconvergence": 0.0,
     "bezel": 0.42,
-    "warmup_time_scale": 0.22
+    "warmup_time_scale": 0.22,
+    "power_light": 12.0,
+    "power_rise": 8.0,
+    "power_off": "auto",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   },
   "terminal": {
     "font-size": 18

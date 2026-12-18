@@ -27,6 +27,11 @@
     "burnin_rate": 0.12,
     "mask_triads": 500,
     "glass_tint": 0.68,
-    "bezel": 0.4
+    "bezel": 0.4,
+    "power_light": 3.0,
+    "power_rise": 2.5,
+    "power_off": "blank",
+    "auto_degauss": "on",
+    "tube_age": 0.1
   }
 }

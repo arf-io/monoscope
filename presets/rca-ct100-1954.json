@@ -33,7 +33,12 @@
     "glass_tint": 0.8,
     "bezel": 0.6,
     "warmup_time_scale": 0.3,
-    "emi_wobble": 0.3
+    "emi_wobble": 0.3,
+    "power_light": 18.0,
+    "power_rise": 13.0,
+    "power_off": "dot",
+    "auto_degauss": "off",
+    "tube_age": 1.0
   },
   "terminal": {
     "font-size": 23

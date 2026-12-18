@@ -29,6 +29,11 @@
     "color_temp": 6300.0,
     "damper_wires": "one",
     "glass_tint": 0.6,
-    "bezel": 0.25
+    "bezel": 0.25,
+    "power_light": 4.0,
+    "power_rise": 1.0,
+    "power_off": "blank",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

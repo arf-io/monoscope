@@ -30,7 +30,12 @@
     "flicker": 0.015,
     "emi_wobble": 0.3,
     "v_hold": 0.25,
-    "warmup_time_scale": 0.25
+    "warmup_time_scale": 0.25,
+    "power_light": 18.0,
+    "power_rise": 13.0,
+    "power_off": "dot",
+    "auto_degauss": "off",
+    "tube_age": 1.0
   },
   "terminal": {
     "font-size": 23

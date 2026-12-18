@@ -27,7 +27,12 @@
     "burnin_rate": 0.12,
     "mask_triads": 420,
     "glass_tint": 0.7,
-    "bezel": 0.45
+    "bezel": 0.45,
+    "power_light": 7.0,
+    "power_rise": 5.0,
+    "power_off": "dump",
+    "auto_degauss": "on",
+    "tube_age": 0.3
   },
   "terminal": {
     "font-size": 26

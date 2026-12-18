@@ -29,7 +29,12 @@
     "bezel": 0.75,
     "flicker": 0.012,
     "h_size": 0.97,
-    "v_size": 0.97
+    "v_size": 0.97,
+    "power_light": 7.0,
+    "power_rise": 5.0,
+    "power_off": "hold",
+    "auto_degauss": "off",
+    "tube_age": 0.9
   },
   "terminal": {
     "font-size": 23

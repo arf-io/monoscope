@@ -32,6 +32,11 @@
     "emi_wobble": 0.0,
     "hum_amp": 0.0,
     "bezel": 0.12,
-    "cursor_overdrive": 0.6
+    "cursor_overdrive": 0.6,
+    "power_light": 4.0,
+    "power_rise": 1.0,
+    "power_off": "blank",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

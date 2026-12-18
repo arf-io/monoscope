@@ -35,7 +35,12 @@
     "glass_tint": 0.7,
     "noise": 0.02,
     "flicker": 0.012,
-    "bezel": 0.5
+    "bezel": 0.5,
+    "power_light": 7.0,
+    "power_rise": 5.0,
+    "power_off": "dump",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   },
   "terminal": {
     "font-size": 22

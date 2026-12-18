@@ -37,6 +37,11 @@
     "noise": 0.03,
     "flicker": 0.015,
     "bezel": 0.5,
-    "brightness": 0.04
+    "brightness": 0.04,
+    "power_light": 10.0,
+    "power_rise": 9.0,
+    "power_off": "dump",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }
