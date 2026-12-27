@@ -8,7 +8,7 @@ contract consumed by the Swift overlay app.
 | Pass | Function | Output |
 | --- | --- | --- |
 | phosphor-state | `monoscope_phosphor_state` | RGBA16Float phosphor state; logical data row 0 is stored at the physical bottom row. |
-| crt-display | `monoscope_crt_display` | sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |
+| crt-display | `monoscope_crt_display` | IEC 61966-2-1 sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |
 
 Earlier packs named these functions `ghostcrtty_phosphor_state` and
 `ghostcrtty_crt_display`. A host that still looks them up by those
@@ -141,6 +141,13 @@ bool/enum preprocessor selectors are still compiled from defaults.
 | 352 | `float` | `crt_pdp_dither` | float param, pass enum/bool/int values as numeric codes |
 | 356 | `float` | `crt_pdp_contour` | float param, pass enum/bool/int values as numeric codes |
 | 360 | `float` | `crt_pdp_black_floor` | float param, pass enum/bool/int values as numeric codes |
+| 364 | `float` | `crt_power_light` | float param, pass enum/bool/int values as numeric codes |
+| 368 | `float` | `crt_power_rise` | float param, pass enum/bool/int values as numeric codes |
+| 372 | `float` | `crt_power_off` | enum param, pass enum/bool/int values as numeric codes |
+| 376 | `float` | `crt_power_glow` | float param, pass enum/bool/int values as numeric codes |
+| 380 | `float` | `crt_auto_degauss` | enum param, pass enum/bool/int values as numeric codes |
+| 384 | `float` | `crt_tube_age` | float param, pass enum/bool/int values as numeric codes |
+| 388 | `float` | `crt_power_start` | enum param, pass enum/bool/int values as numeric codes |
 
 ## Generated Matrix
 

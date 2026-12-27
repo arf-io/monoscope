@@ -13,8 +13,10 @@
 #   DIR/runtime/phosphor-state.metal       when --runtime is passed
 #   DIR/runtime/crt-display.metal          when --runtime is passed
 #   DIR/ABI.md
+#   DIR/SOURCES.sha256                      after a whole pack (every preset and --runtime)
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -215,10 +217,13 @@ def emit_glsl(pass_name, params, baked_keys, runtime_keys, preset_vals):
     ]
     if pass_name == "crt-display":
         tail += [
-            "    // Match the slang/WebGL ports: final display output is",
-            "    // explicitly encoded from linear light to sRGB.",
-            "    FragColor.rgb = pow(clamp(FragColor.rgb, 0.0, 1.0),",
-            "                        vec3(1.0 / 2.2));",
+            "    // The standalone Metal ABI uses a non-sRGB target, so apply",
+            "    // the exact IEC 61966-2-1 transfer used by Linux's sRGB",
+            "    // framebuffer rather than a visibly different gamma 2.2 fit.",
+            "    vec3 linear = clamp(FragColor.rgb, 0.0, 1.0);",
+            "    vec3 lo = linear * 12.92;",
+            "    vec3 hi = 1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055;",
+            "    FragColor.rgb = mix(lo, hi, step(vec3(0.0031308), linear));",
             "    FragColor.a = 1.0;",
         ]
     tail.append("}")
@@ -264,7 +269,7 @@ def compile_msl(glsl_src, pass_name, out_path):
         ], "spirv-cross %s" % pass_name)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
-        f.write(r.stdout)
+        f.write(r.stdout.rstrip() + "\n")
 
 
 def variant_to_metal(label, out_dir, params, pp_keys, preset_vals, all_numeric):
@@ -311,7 +316,7 @@ def emit_abi(params, out_dir, preset_count):
         "| Pass | Function | Output |",
         "| --- | --- | --- |",
         "| phosphor-state | `monoscope_phosphor_state` | RGBA16Float phosphor state; logical data row 0 is stored at the physical bottom row. |",
-        "| crt-display | `monoscope_crt_display` | sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |",
+        "| crt-display | `monoscope_crt_display` | IEC 61966-2-1 sRGB-encoded display color. Use a non-sRGB color target unless the host intentionally removes the shader-side encode. |",
         "",
         "Earlier packs named these functions `ghostcrtty_phosphor_state` and",
         "`ghostcrtty_crt_display`. A host that still looks them up by those",
@@ -372,6 +377,21 @@ def emit_abi(params, out_dir, preset_count):
         f.write("\n".join(lines) + "\n")
 
 
+def source_sums():
+    """One "sha256  path" line for each file the pack is made from, as shasum
+    writes them. The text of the Metal files depends on the version of
+    spirv-cross, so a stale pack is told by its sources and not by its text."""
+    paths = ["params.json", "tools/transpile_metal.py"]
+    paths += ["templates/" + fn for fn in TEMPLATES.values()]
+    paths += ["presets/" + fn for fn in os.listdir(os.path.join(CRT, "presets"))
+              if fn.endswith(".json")]
+    lines = []
+    for path in sorted(paths):
+        with open(os.path.join(CRT, path), "rb") as f:
+            lines.append("%s  %s\n" % (hashlib.sha256(f.read()).hexdigest(), path))
+    return "".join(lines)
+
+
 def require_tools():
     missing = [t for t in ("glslangValidator", "spirv-cross")
                if shutil.which(t) is None]
@@ -427,6 +447,9 @@ def main():
         for f in failures:
             print("FAIL %s" % f, file=sys.stderr)
         return 1
+    if args.runtime and not args.preset:
+        with open(os.path.join(args.out, "SOURCES.sha256"), "w") as f:
+            f.write(source_sums())
     return 0
 
 

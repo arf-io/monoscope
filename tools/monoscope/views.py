@@ -229,6 +229,11 @@ def _row_dict(m, r):
         d["members"] = list(m.cm.SWAP_STYLES) if hasattr(m.cm, "SWAP_STYLES") else ["carry", "degauss", "fresh"]
         d["current"] = getattr(ctl, "swap_style", "carry")
         d["index_text"] = ""
+    elif r.kind == "conditioner":
+        d["kind"] = "selector"
+        d["members"] = list(m.cm.CONDITIONER_MODES)
+        d["current"] = ctl.conditioner
+        d["index_text"] = "at work" if ctl.conditioner_active() else ""
     elif r.kind == "terminal":
         val = ctl.terminal.get(r.key)
         if r.key == "font-size":
@@ -669,7 +674,7 @@ def hints_for(m):
             base.append(("↵", "type value"))
         elif r.kind in ("switch",):
             base.append(("↵", "toggle"))
-        elif r.kind in ("selector", "swapstyle"):
+        elif r.kind in ("selector", "swapstyle", "conditioner"):
             base.append(("↵", "cycle"))
         elif r.kind in ("button", "action"):
             base.append(("↵", "fire"))

@@ -156,10 +156,10 @@ float3 phosphorTint(int ph)
 float3 tauFor(int ph)
 {
     if (ph == 3) return float3(0.0003, 0.025, 0.0);
-    if (ph == 4) return float3(0.040, 1.20, 0.0);
+    if (ph == 4) return float3(0.040, 0.17, 0.0);
     if (ph == 5) return float3(0.0056, 0.040, 0.0);
     if (ph == 6) return float3(0.006, 0.350, 0.0);
-    if (ph == 7) return float3(0.0124, 0.080, 0.0);
+    if (ph == 7) return float3(0.00014, 0.025, 0.0);
     if (ph == 8) return float3(0.0004, 0.020, 0.0);
     if (ph == 9) return float3(0.00025, 8.0, 0.120);
     if (ph == 10) return float3(0.00015, 0.005, 0.0);

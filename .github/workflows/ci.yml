@@ -23,6 +23,41 @@ jobs:
       - name: Picker tests
         run: python3 -m unittest -v tests.test_picker
 
+      - name: Resting tube, line conditioner, packs and browser page
+        run: python3 -m unittest -v tests.test_rest tests.test_packs tests.test_webgl_page tests.test_power_harness
+
+  shaders:
+    name: shader compile matrix
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install glslang and spirv-cross
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends glslang-tools spirv-cross
+
+      # The script exits 77 when a tool is missing, which fails this step.
+      - name: Every phosphor, mask, geometry and era
+        run: bash tests/test_shader_compile.sh
+
+  power:
+    name: power sequences in headless Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner has no GPU, so the quick set runs; without the variable all of them do.
+      - name: Power sequences, quick set
+        run: |
+          google-chrome --version
+          POWER_QUICK=1 python3 -m unittest -v tests.test_power_sequences
+
   exporters:
     name: exporters (Slang, ReShade, WebGL2)
     runs-on: ubuntu-24.04

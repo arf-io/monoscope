@@ -27,7 +27,12 @@
     "burnin_rate": 0.18,
     "glass_tint": 0.72,
     "bezel": 0.55,
-    "brightness": 0.03
+    "brightness": 0.03,
+    "power_light": 7.5,
+    "power_rise": 5.5,
+    "power_off": "hold",
+    "auto_degauss": "off",
+    "tube_age": 0.7
   },
   "terminal": {
     "font-size": 27
