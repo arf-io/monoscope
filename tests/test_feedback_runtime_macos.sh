@@ -25,7 +25,8 @@
 # neither branch.
 #
 # Usage: test_feedback_runtime_macos.sh [path-to-ghostty-binary]
-#   Default binary: $GHOSTTY_PHOSPHOR_BIN, else the fork's build output.
+#   Default binary: $GHOSTTY_PHOSPHOR_BIN, else the build output of the fork in
+#   $GHOSTCRTTY_DIR (default: ghostcrtty beside this repository).
 # Requires: ImageMagick (`brew install imagemagick`), osascript, screencapture.
 set -u
 
@@ -35,19 +36,18 @@ APP_PID=""
 trap '[ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 BIN="${1:-${GHOSTTY_PHOSPHOR_BIN:-}}"
+FORK="${GHOSTCRTTY_DIR:-$HERE/../../../ghostcrtty}"
 if [ -z "$BIN" ]; then
     for cand in \
-        "$HOME/Augments/ghostcrtty/macos/build/ReleaseLocal/Ghostty.app" \
-        "$HOME/Augments/ghostcrtty/macos/build/Release/Ghostty.app" \
-        "$HOME/Augments/ghostty-phosphor/macos/build/ReleaseLocal/Ghostty.app" \
-        "$HOME/Augments/ghostty-phosphor/macos/build/Release/Ghostty.app" \
-        "$HOME/Augments/ghostty-phosphor/macos/build/Debug/Ghostty.app"; do
+        "$FORK/macos/build/ReleaseLocal/Ghostty.app" \
+        "$FORK/macos/build/Release/Ghostty.app" \
+        "$FORK/macos/build/Debug/Ghostty.app"; do
         for exe in ghostty Ghostty; do
             [ -x "$cand/Contents/MacOS/$exe" ] && BIN="$cand/Contents/MacOS/$exe" && break 2
         done
     done
 fi
-[ -n "$BIN" ] && [ -x "$BIN" ] || { echo "SKIP: no ghostty binary (pass a path or set GHOSTTY_PHOSPHOR_BIN)"; exit 77; }
+[ -n "$BIN" ] && [ -x "$BIN" ] || { echo "SKIP: no ghostty binary (pass a path or set GHOSTTY_PHOSPHOR_BIN or GHOSTCRTTY_DIR)"; exit 77; }
 command -v magick >/dev/null || { echo "SKIP: ImageMagick not found (brew install imagemagick)"; exit 77; }
 command -v screencapture >/dev/null || { echo "SKIP: screencapture not found (not macOS?)"; exit 77; }
 command -v osascript >/dev/null || { echo "SKIP: osascript not found (not macOS?)"; exit 77; }
