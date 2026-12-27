@@ -43,6 +43,11 @@
     "misconvergence": 1.0,
     "hv_breathing": 0.6,
     "burnin_rate": 0.2,
-    "burnin_vintage": 0.1
+    "burnin_vintage": 0.1,
+    "power_light": 7.5,
+    "power_rise": 5.5,
+    "power_off": "auto",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

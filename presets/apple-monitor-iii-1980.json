@@ -28,7 +28,12 @@
     "persistence": 1.2,
     "glass_tint": 0.5,
     "bezel": 0.45,
-    "cursor_overdrive": 0.8
+    "cursor_overdrive": 0.8,
+    "power_light": 8.0,
+    "power_rise": 6.5,
+    "power_off": "hold",
+    "auto_degauss": "off",
+    "tube_age": 0.55
   },
   "terminal": {
     "font-size": 26

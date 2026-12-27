@@ -10,7 +10,7 @@
   },
   "params": {
     "phosphor": "p22",
-    "mask_type": "delta",
+    "mask_type": "slot",
     "geom_mode": "spherical",
     "curve_radius": 1.9,
     "corner_radius": 0.055,
@@ -28,7 +28,12 @@
     "mask_triads": 340,
     "glass_tint": 0.5,
     "bezel": 0.65,
-    "warmup_time_scale": 0.2
+    "warmup_time_scale": 0.2,
+    "power_light": 8.5,
+    "power_rise": 7.0,
+    "power_off": "dump",
+    "auto_degauss": "on",
+    "tube_age": 0.7
   },
   "terminal": {
     "font-size": 26

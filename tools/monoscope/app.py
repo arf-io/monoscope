@@ -275,6 +275,14 @@ class App:
             ctl.swap_style = styles[(i + direction) % len(styles)]
             ctl.save_state()
             m.toast("swap style: %s" % ctl.swap_style, "info", 2.0)
+        elif row.kind == "conditioner":
+            modes = list(self.cm.CONDITIONER_MODES)
+            i = modes.index(ctl.conditioner)
+            if ctl.set_conditioner(modes[(i + direction) % len(modes)]):
+                self._commit()
+            else:
+                ctl.save_state()
+            m.toast("line conditioner: %s" % ctl.conditioner, "info", 2.0)
         elif row.kind == "terminal" and row.key == "font-size":
             cur = ctl.terminal.get("font-size")
             new = (float(cur) if cur is not None else 14.0) + direction * mult
@@ -305,7 +313,7 @@ class App:
             self._fire_erase()
         elif row.kind == "switch":
             self._adjust(row, 1, False)
-        elif row.kind in ("selector", "swapstyle"):
+        elif row.kind in ("selector", "swapstyle", "conditioner"):
             self._adjust(row, 1, False)
         elif row.kind == "rotary" or (row.kind == "terminal" and row.key == "font-size"):
             self._begin_entry(row)
@@ -1080,7 +1088,7 @@ class App:
                             v = float(lo) + t * (float(hi) - float(lo))
                             v = self.cm.normalize_value(r.key, spec, v)
                             self._set_value(r.key, v)
-                elif ev.name == "press" and r.kind in ("switch", "selector", "swapstyle", "button", "action"):
+                elif ev.name == "press" and r.kind in ("switch", "selector", "swapstyle", "conditioner", "button", "action"):
                     if geo and geo[0] <= ev.x:
                         self._activate(r)
             elif kind == "group":

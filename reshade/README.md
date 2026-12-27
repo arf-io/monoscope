@@ -23,3 +23,24 @@ retains that state for the next frame.
 The existing libretro Slang pack remains the macOS-friendly shader pack for
 RetroArch/Slang-capable hosts. A true macOS whole-desktop overlay still needs a
 native ScreenCaptureKit/Metal app; this repo does not pretend that exists.
+
+## What this pack draws, and what it does not
+
+The `.fx` is a shader of its own, written by hand, and simpler than the two
+GLSL passes that the other packs are made from. Of the 92 parameters it
+draws 24. The others have no effect here, also where a preset sets them.
+
+Drawn: `brightness`, `contrast`, `focus`, `geom_mode`, `curve_radius`, `corner_radius`, `bezel`, `scan_lines`, `scan_min_width`, `scan_bloom`, `h_bandwidth`, `mask_type`, `mask_strength`, `phosphor`, `persistence`, `trail_tint`, `halation`, `diffusion`, `glass_tint`, `noise`, `vector_trace`, `radar_overlay`, `radar_sweep`, `radar_sweep_rate`.
+
+Not drawn:
+
+- video: `g2_screen`, `tint`, `saturation`, `color_temp`, `tube_gamma`
+- geometry: `curve_look`, `h_size`, `v_size`, `h_pos`, `v_pos`, `pincushion`, `trapezoid`, `parallelogram`, `rotation`, `overscan`
+- scan: `interlace`, `misconvergence`, `smooth_scroll`, `smooth_cell_px`, `rolling_scan`, `rolling_gain`, `scan_rate`
+- mask: `mask_triads`, `mask_fade`, `damper_wires`
+- phosphor: `color_mix`, `cursor_overdrive`, `dvst_auto_erase`, `dvst_hold_dim`, `dvst_orange_refresh`, `dvst_write_rate`, `pdp_dither`, `pdp_contour`, `pdp_black_floor`
+- power: `era`, `warmup_time_scale`, `power_light`, `power_rise`, `power_off`, `power_glow`, `auto_degauss`, `tube_age`, `power_start`
+- artifacts: `v_hold`, `h_hold`, `hum_amp`, `hum_period`, `emi_wobble`, `hv_breathing`, `abl`, `retrace_lines`, `flicker`, `post_test`
+- burnin: `burnin_rate`, `burnin_visibility`, `burnin_vintage`
+- vector: `vector_mode`, `vector_beam_core`, `vector_beam_halo`, `vector_dot_gain`, `vector_edge_threshold`, `vector_flicker`, `vector_grain`
+- system: `power_on`, `power_nonce`, `degauss_nonce`, `debug_state`, `erase_nonce`
