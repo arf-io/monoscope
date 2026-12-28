@@ -16,6 +16,7 @@ import re
 import sys
 
 
+CRT = pathlib.Path(__file__).resolve().parent.parent
 UNIFORM_RE = re.compile(
     r"(uniform\s+(?:float|int)\s+(Ghost_[A-Za-z0-9_]+)\s*<.*?>\s*=\s*)"
     r"([^;]+)"
@@ -69,20 +70,20 @@ def main(argv: list[str]) -> int:
     ap.add_argument(
         "--base",
         type=pathlib.Path,
-        default=pathlib.Path("reshade/Shaders/monoscope.fx"),
+        default=CRT / "reshade/Shaders/monoscope.fx",
         help="base generated ReShade effect",
     )
     ap.add_argument(
         "--presets",
         type=pathlib.Path,
-        default=pathlib.Path("reshade/Presets"),
+        default=CRT / "reshade/Presets",
         help="directory containing generated ReShade preset INI files",
     )
     ap.add_argument(
         "--out",
         type=pathlib.Path,
-        default=pathlib.Path("crt-sim/wayland/generated"),
-        help="output directory for baked gamescope effect files",
+        default=pathlib.Path("gamescope-effects"),
+        help="output directory (gamescope-effects, here) for baked gamescope effect files",
     )
     args = ap.parse_args(argv)
 

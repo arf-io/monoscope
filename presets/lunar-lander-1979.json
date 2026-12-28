@@ -38,6 +38,11 @@
     "noise": 0.006,
     "misconvergence": 0.0,
     "burnin_rate": 0.3,
-    "burnin_vintage": 0.18
+    "burnin_vintage": 0.18,
+    "power_light": 8.0,
+    "power_rise": 6.0,
+    "power_off": "auto",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   }
 }

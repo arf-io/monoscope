@@ -411,6 +411,7 @@ class ModelCase(unittest.TestCase):
     def setUp(self):
         self.env = Env()
         self.cm = load_crtctl()
+        self.cm.detect_supply = lambda: "mains"     # whatever the machine runs on
         self.ctl = self.cm.CrtCtl(runner=self.env.runner, on_warn=lambda m: None)
         self.now = [1000.0]
         self.m = Model(self.ctl, "io.test.dest", self.cm, now=lambda: self.now[0])
@@ -429,6 +430,7 @@ class TestModel(ModelCase):
         self.assertIn(("action", "degauss"), kinds)
         self.assertIn(("action", "erase"), kinds)
         self.assertIn(("swapstyle", "swap_style"), kinds)
+        self.assertIn(("conditioner", "conditioner"), kinds)
         self.assertIn(("terminal", "font-size"), kinds)
         self.assertIn(("terminal", "font-family"), kinds)
         # a header per group
@@ -578,6 +580,31 @@ class TestApp(ModelCase):
 
     def sel(self):
         return self.app.model.selected_row()
+
+    def test_line_conditioner_cycles_and_regenerates_when_it_matters(self):
+        m = self.app.model
+        i = next(i for i, r in enumerate(m.rows) if r.kind == "conditioner")
+        m.sel = i
+        self.ctl.values["noise"] = 0.02
+        row = m.rows[i]
+        shader = os.path.join(self.ctl.shaders_dir, "t.glsl")
+
+        def noise():
+            with open(shader, encoding="utf-8") as f:
+                line = next(l for l in f if l.startswith("#define CRT_NOISE "))
+            return float(line.split()[2])
+
+        self.ctl.generate()
+        self.app._adjust(row, 1, False)
+        self.assertEqual(self.ctl.conditioner, "battery")
+        self.assertEqual(noise(), 0.02)             # on mains nothing changes
+        self.app._adjust(row, 1, False)
+        self.assertEqual(self.ctl.conditioner, "always")
+        self.assertEqual(noise(), 0.0)
+        self.assertEqual(self.ctl.values["noise"], 0.02)
+        self.app._adjust(row, 1, False)
+        self.assertEqual(self.ctl.conditioner, "off")
+        self.assertEqual(noise(), 0.02)
 
     def test_adjust_writes_state_shader_and_arms_reload(self):
         m = self.app.model

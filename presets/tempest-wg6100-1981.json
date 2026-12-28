@@ -1,6 +1,6 @@
 {
   "name": "tempest-wg6100-1981",
-  "description": "Tempest (1981, Atari 'Quadrascan'): colour vector on a Wells-Gardner 6100 \u2014 a stock RCA 19VLUP22 100-degree in-line shadow-mask colour TV tube (P22 triad + delta mask), proving colour vector was just a raster tube with different drive electronics. The slowest slew of any arcade vector (Y 0.0375 in/us) rounds corners; misconvergence fringes the edges in RGB; and with no pincushion correction the geometry bows. The shadow mask legitimately rides the strokes here (mono vector has none).",
+  "description": "Tempest (1981, Atari 'Quadrascan'): colour vector on a Wells-Gardner 6100 \u2014 a stock RCA 19VLUP22 100-degree in-line shadow-mask colour TV tube (P22 phosphor, in-line slot mask), proving colour vector was just a raster tube with different drive electronics. The slowest slew of any arcade vector (Y 0.0375 in/us) rounds corners; misconvergence fringes the edges in RGB; and with no pincushion correction the geometry bows. The shadow mask legitimately rides the strokes here (mono vector has none).",
   "meta": {
     "year": 1981,
     "type": "Arcade",
@@ -11,7 +11,7 @@
   "params": {
     "vector_mode": "outline",
     "phosphor": "p22",
-    "mask_type": "delta",
+    "mask_type": "slot",
     "mask_strength": 0.32,
     "mask_triads": 680,
     "mask_fade": 0.5,
@@ -43,6 +43,11 @@
     "misconvergence": 1.5,
     "hv_breathing": 0.35,
     "burnin_rate": 0.2,
-    "burnin_vintage": 0.1
+    "burnin_vintage": 0.1,
+    "power_light": 7.5,
+    "power_rise": 5.5,
+    "power_off": "auto",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

@@ -26,7 +26,12 @@
     "burnin_vintage": 0.16,
     "burnin_rate": 0.21,
     "glass_tint": 0.55,
-    "bezel": 0.45
+    "bezel": 0.45,
+    "power_light": 3.5,
+    "power_rise": 2.5,
+    "power_off": "blank",
+    "auto_degauss": "off",
+    "tube_age": 0.45
   },
   "terminal": {
     "font-size": 23

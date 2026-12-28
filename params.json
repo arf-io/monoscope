@@ -10,7 +10,8 @@
     "phosphor": "Phosphor chemistry: emission color and persistence",
     "artifacts": "Electrical artifacts, sync, and environment",
     "burnin": "Coulomb-aging burn-in accumulation",
-    "system": "Power state and panel-internal values (not knobs)"
+    "system": "Power state and panel-internal values (not knobs)",
+    "power": "Switching on and off: how this set comes to life and how it dies away"
   },
   "params": {
     "brightness": {
@@ -140,18 +141,13 @@
       "unit": "K",
       "knob": "rotary",
       "desc": "White point: D65 (6500K, US/EBU broadcast) to D93 (9300K, Japanese consumer sets and Trinitrons shipped cold).",
-      "help": "White point of the gun drive balance. 6500K = D65 broadcast reference (US/EBU). 9300K = D93, the bluish 'showroom cold' white of Japanese consumer sets and most Trinitrons. Warmer than 6500K drifts toward incandescent-aged cathodes. Interacts with the phosphor's own tint on the p22_d93 preset (which is cold before this knob moves).",
-      "range_note": "saturates: the gain mix is clamped, so below 3700 K and above 9300 K there is no further change",
+      "help": "White point of the gun drive balance. 6500K = D65 broadcast reference (US/EBU). 9300K = D93, the bluish 'showroom cold' white of Japanese consumer sets and most Trinitrons. 5000K = D50, the warm white of print work. In between it follows daylight within 50K, at the same brightness.",
+      "range_note": "saturates: the gain mix is clamped, so below 5000 K and above 9300 K there is no further change",
       "bounded_by": [
         {
           "param": "phosphor",
           "when": "phosphor is a mono type (p1, p31, p39, p3, p134, p4, paperwhite, p7, p11, dvst)",
           "effect": "no effect - whitePoint returns the light unchanged for CRT_MONO"
-        },
-        {
-          "param": "phosphor",
-          "when": "phosphor = p22_d93",
-          "effect": "a fixed extra cold bias (0.94, 0.99, 1.06) is applied after this knob - 6500 K no longer reads neutral"
         }
       ]
     },
@@ -197,6 +193,27 @@
       "knob": "selector",
       "desc": "flat = FD Trinitron / LCD-flat; cylindrical = Trinitron (H curve only, grille cannot curve vertically); spherical = delta/slot shadow mask tubes.",
       "help": "The faceplate/deflection family. flat = FD Trinitron/late shadow-mask (no warp). cylindrical = classic Trinitron: curved horizontally only, dead flat vertically (the tensioned grille cannot curve). spherical = every delta/slot tube: curvature in both axes, the 'fishbowl'. Determines what FACE RADIUS bends."
+    },
+    "curve_look": {
+      "define": "CRT_CURVE_LOOK",
+      "type": "enum",
+      "default": "strong",
+      "values": {
+        "strong": 0,
+        "real": 1
+      },
+      "group": "geometry",
+      "label": "FACE CURVE",
+      "knob": "selector",
+      "desc": "How far FACE RADIUS bends the picture: strong = three to four times a real tube, the look the presets were made with; real = as the glass looks from four screen heights away.",
+      "help": "strong bends the edges far enough to be seen at a glance. real is the geometry of glass with that radius, seen from four screen heights: a tube of radius 2 pulls its side edges in by 2.6% at the corners, where strong gives 8%. On a cylindrical tube real keeps vertical lines straight and bows the top and bottom edges, as a Trinitron does; strong bends the sides.",
+      "bounded_by": [
+        {
+          "param": "geom_mode",
+          "when": "geom_mode = flat",
+          "effect": "no effect - the warp block is compiled out"
+        }
+      ]
     },
     "curve_radius": {
       "define": "CRT_CURVE_RADIUS",
@@ -541,7 +558,7 @@
       "label": "INTERLACE",
       "knob": "switch",
       "desc": "Interlaced scanning: alternate fields carry odd/even lines. When the measured panel refresh >= FIELD RATE, this is TEMPORALLY REAL — each panel frame shows one actual field. Below that, falls back to the spatial half-line offset approximation.",
-      "help": "Real 480i never showed a full frame: each 59.94Hz field scanned only every other line, and the eye (plus phosphor decay) fused them at 29.97 frames per second. With the temporal engine, when your panel's measured refresh reaches FIELD RATE (a 60Hz panel qualifies for 59.94!), the beam genuinely injects only the current field's comb of lines each frame — line twitter on single-pixel detail, interline flicker, and pairing all emerge from the physics rather than being painted on. Fast phosphors (P22/P31) make off-field lines decay hard between visits (strong twitter, like a sharp studio monitor); long-persistence phosphors smooth it (like cheap TVs did). Costs ~half the line duty in brightness (partially compensated). Needs RASTER LINES >= ~400 to make sense.",
+      "help": "Real 480i never showed a full frame: each 59.94Hz field scanned only every other line, and the eye (plus phosphor decay) fused them at 29.97 frames per second. With the temporal engine, when your panel's measured refresh reaches FIELD RATE (a 60Hz panel qualifies for 59.94!), the beam genuinely injects only the current field's comb of lines each frame — line twitter on single-pixel detail, interline flicker, and pairing all emerge from the physics rather than being painted on. Fast phosphors (P22/P31) make off-field lines decay hard between visits (strong twitter, like a sharp studio monitor); long-persistence phosphors smooth it (like cheap TVs did). Costs ~half the line duty in brightness (partially compensated). Needs RASTER LINES >= ~400 to make sense. Keeps the tube drawing: two fields take turns for ever, so the terminal redraws at every refresh even when nothing happens, which costs power.",
       "bounded_by": [
         {
           "param": "scan_lines",
@@ -771,8 +788,30 @@
       "group": "phosphor",
       "label": "PHOSPHOR",
       "knob": "selector",
-      "desc": "Phosphor screen: p22 = color triad (EBU primaries, D65); p22_d93 = same at 9300K; p1 = scope green 20ms; p31 = bright terminal green <1ms; p39 = IBM 5151 long green 1-10s; p3 = amber 13ms; p134 = long amber (Wyse/DEC); p4 = B&W TV bluish white; paperwhite = late-80s warm mono; p7 = radar blue flash + minute-long yellow (photon-pumped slow rise); p11 = photo blue. dvst = Tektronix direct-view bistable storage tube (401x/405x): written traces persist at a fixed stored level FOREVER until the page-erase flash; no grayscale, no decay, no scrolling. pdp = plasma display panel: VUV-excited phosphors (green is willemite again!), subfield PWM artifacts, cell grid, priming-glow black floor.",
-      "help": "The screen chemistry. p22 = color triad (what sRGB was standardized around). p22_d93 = same, factory-cold white. p1 = 20ms scope green. p31 = the brightest, fastest terminal green. p39 = IBM 5151 long-persistence green (scroll smear!). p3/p134 = amber, medium/long. p4 = B&W-TV bluish white. paperwhite = late-80s warm mono. p7 = radar two-layer: blue flash + minute-class yellow afterglow with real rise lag. p11 = photographic blue. Sets decay constants, tint, and whether a mask exists at all. dvst is special: the phosphor itself is the storage element (bistable secondary-emission equilibrium, flood guns sustaining written areas indefinitely at ~8fL with a 10:1 stored-to-background contrast). Writing flashes 2-3x brighter and whiter, then settles to the fixed stored green. Nothing ever fades — erasure is a full-screen green FLASH (~12ms flood-write, ~0.75s lockout). See ERASE button and the dvst_* switches. pdp is the plasma panel: same phosphor FAMILY as CRT (the green is Zn2SiO4:Mn — willemite, chemically P1's cousin — hence the famous green motion trails at ~12ms decay vs blue's <1ms), but excited by 147/172nm xenon UV from a gas discharge per cell instead of an electron beam. No deflection, no scanlines: a fixed cell grid with a dominant horizontal black stripe, plus the subfield-PWM artifact family (dither crawl, moving-gradient contouring) and a non-zero orange-tinted black floor from priming discharges. Use the pdp_* knobs; presets: panasonic-edtv-2000, pioneer-kuro-2008, panasonic-zt60-2013."
+      "desc": "Phosphor screen: p22 = color triad (EBU primaries, D65); p22_d93 = same tube, as sold with a 9300K white (set WHITE POINT); p1 = scope green 20ms; p31 = bright terminal green <1ms; p39 = IBM 5151 long green 150ms; p3 = amber 13ms; p134 = long amber (Wyse/DEC); p4 = B&W TV bluish white; paperwhite = late-80s warm mono; p7 = radar blue flash + minute-long yellow (photon-pumped slow rise); p11 = photo blue. dvst = Tektronix direct-view bistable storage tube (401x/405x): written traces persist at a fixed stored level FOREVER until the page-erase flash; no grayscale, no decay, no scrolling. pdp = plasma display panel: VUV-excited phosphors (green is willemite again!), subfield PWM artifacts, cell grid, priming-glow black floor.",
+      "help": "The screen chemistry. p22 = color triad (what sRGB was standardized around). p22_d93 = same tube; its factory-cold white is set with WHITE POINT. p1 = 20ms scope green. p31 = the brightest, fastest terminal green. p39 = IBM 5151 long-persistence green (scroll smear!). p3/p134 = amber, medium/long. p4 = B&W-TV bluish white. paperwhite = late-80s warm mono. p7 = radar two-layer: blue flash + minute-class yellow afterglow with real rise lag. p11 = photographic blue. Sets decay constants, tint, and whether a mask exists at all. dvst is special: the phosphor itself is the storage element (bistable secondary-emission equilibrium, flood guns sustaining written areas indefinitely at ~8fL with a 10:1 stored-to-background contrast). Writing flashes 2-3x brighter and whiter, then settles to the fixed stored green. Nothing ever fades — erasure is a full-screen green FLASH (~12ms flood-write, ~0.75s lockout). See ERASE button and the dvst_* switches. pdp is the plasma panel: same phosphor FAMILY as CRT (the green is Zn2SiO4:Mn — willemite, chemically P1's cousin — hence the famous green motion trails at ~12ms decay vs blue's <1ms), but excited by 147/172nm xenon UV from a gas discharge per cell instead of an electron beam. No deflection, no scanlines: a fixed cell grid with a dominant horizontal black stripe, plus the subfield-PWM artifact family (dither crawl, moving-gradient contouring) and a non-zero orange-tinted black floor from priming discharges. Use the pdp_* knobs; presets: panasonic-edtv-2000, pioneer-kuro-2008, panasonic-zt60-2013."
+    },
+    "color_mix": {
+      "define": "CRT_COLOR_MIX",
+      "type": "enum",
+      "default": "light",
+      "values": {
+        "light": 0,
+        "signal": 1,
+        "strongest": 2
+      },
+      "group": "phosphor",
+      "label": "COLOR MIX",
+      "knob": "selector",
+      "desc": "How a tube of one colour shows coloured text: light = readable, the default; signal = as a real monitor, where blue and red are very dark; strongest = every colour as bright as white.",
+      "help": "A monochrome tube has one beam, so colours become brightness. light sums them as light: pure red drives the tube at 30% of white, blue at 11%. signal sums the encoded signal, as a real set does: red at about 5%, blue under 1%, so such text nearly disappears. strongest takes the strongest of red, green and blue: all text is equally easy to read, and colours can no longer be told apart by brightness.",
+      "bounded_by": [
+        {
+          "param": "phosphor",
+          "when": "phosphor is a colour type (p22, p22_d93, pdp)",
+          "effect": "no effect - a colour tube has a beam for each colour"
+        }
+      ]
     },
     "persistence": {
       "define": "CRT_PERSISTENCE",
@@ -786,7 +825,7 @@
       "knob": "rotary",
       "desc": "Multiplier on measured decay time constants. 1.0 = registration data (labguysworld/EIA); 0 = decay disabled; >1 = artistic exaggeration.",
       "help": "Multiplier on the measured phosphor decay times. 1.0 = the EIA registration data. 0 = decay off (LCD-instant, unphysical). Up to 8x stretches trails for effect — P39 at 4x smears like a radar hangover. Interacts with everything that moves: scrolling, cursor blink, the power-off dot's afterglow.",
-      "range_note": "0 or below disables decay entirely (LCD-instant); above 8 tails stretch further - P39 becomes a minutes-long smear; nothing else changes",
+      "range_note": "0 or below disables decay entirely (LCD-instant); above 8 tails stretch further - P39 becomes a seconds-long smear; nothing else changes",
       "bounded_by": [
         {
           "param": "phosphor",
@@ -855,11 +894,11 @@
         "ss80s": 1,
         "modern90s": 2
       },
-      "group": "artifacts",
+      "group": "power",
       "label": "ERA",
       "knob": "selector",
-      "desc": "Power-sequence personality. tube60s: heater warmup, dot -> bright line -> raster unfold with sync roll-in (scan-independent HV); ss80s: degauss thunk, HV+raster together, fade-in from cathode warmup, bloom settle; modern90s: quick clean start, spot killer on power-off (no dot).",
-      "help": "The power-supply architecture, i.e. the personality of power-on/off. tube60s: heaters warm slowly, HV exists before vertical deflection — undeflected DOT, then a bright LINE opening into the raster with sync rolling in. ss80s: flyback-derived HV (raster or nothing), degauss THUNK, slow cathode fade-in, oversized raster settling. modern90s: regulated, quick clean start, and a SPOT KILLER that skips the dot/line show at power-off (turn it off with a 60s/80s era to get the full collapse)."
+      "desc": "Power supply generation, which sets how the display switches on and off. tube60s: valve heaters and a late EHT rectifier, a narrow dim picture that fills out, then a line and a lingering dot at switch-off. ss80s: the picture fades up in place; colour sets flash and close to a line. modern90s: quick start, guns blanked at switch-off.",
+      "help": "The generation of the power supply. tube60s: valves heat slowly, the first picture is dim, soft and narrow and fills out, and switching off leaves a bright dot. ss80s: scan and EHT are up before the cathode, so the picture fades up at full size; at switch-off a colour set drives the tube on to empty the EHT and the picture flashes and closes to a line. modern90s: quick start, and the guns are cut at switch-off. Colour, regulation, age of the tube, wear and phosphor all change the details, and vector, storage and plasma displays ignore most of it. See research/power-sequences-dossier.md."
     },
     "warmup_time_scale": {
       "define": "CRT_WARMUP_TIME_SCALE",
@@ -868,19 +907,19 @@
       "min": 0.02,
       "max": 1.0,
       "step": 0.01,
-      "group": "artifacts",
+      "group": "power",
       "label": "WARMUP RATE",
       "knob": "rotary",
-      "desc": "Time compression of thermal effects. 1.0 = real physics (8-15s to first light, 30-60s focus/brightness settle, ~40min luminance drift); default 0.15 keeps the sequence perceptible but usable.",
-      "help": "Time compression for thermal effects. 1.0 = literal physics: 8-15s to first light, 30-60s to focus/brightness stability, ~40min luminance drift. Default 0.15 keeps the theater but respects your patience. Affects the power-on sequence pacing and long-term settle, not the electromagnetic collapse speeds (those were always fast).",
+      "desc": "Time compression of thermal effects. 1.0 = real time (3 to 24 s to first light depending on the set, then about 5 min of brightness drift); default 0.15 keeps the sequence visible but short.",
+      "help": "Time compression for thermal effects. 1.0 is real time: 3 to 24 s to first light depending on the set, and about 5 min of brightness drift after that. Default 0.15 keeps the sequence short. It also scales how fast a cathode cools after switch-off. The collapse of the picture always runs in real time.",
       "hard_min": 0.01,
-      "hard_why": "divides the post-unfold focus settle ((seq - tUnfold)/(25*ws*6.67)) and spaces the warm-up smoothstep edges (tFade = tLight + 23.3*ws): at 0 both collapse to 0/0 (NaN brightness/focus frames) and a negative value runs the envelope backwards; the floor sits one step above zero",
-      "range_note": "above 1.0 the sequence runs slower than real time (first light at 8*ws s on the 60s era); below 0.02 it becomes near-instant",
+      "hard_why": "divides the warm-up, cathode cooling and degauss times; at 0 they collapse to 0/0 and a negative value runs the sequence backwards; the floor sits one step above zero",
+      "range_note": "above 1.0 the sequence runs slower than real time; below 0.02 it becomes near-instant",
       "bounded_by": [
         {
-          "param": "era",
-          "when": "era = modern90s",
-          "effect": "the quick regulated start ignores WARMUP RATE; only the long thermal settle uses it"
+          "param": "power_on",
+          "when": "power switched off",
+          "effect": "the collapse runs in real time; WARMUP RATE only scales how fast the cathode cools"
         }
       ]
     },
@@ -896,7 +935,7 @@
       "unit": "Hz",
       "knob": "rotary",
       "desc": "Vertical oscillator offset from field rate. Inside the hold-in range the picture stays locked but sits displaced by a standing phase error - stationary, parked off centre, blanking bar across it. Past hold-in the loop slips whole frames and the picture rolls, creeping at the edge and only reaching the beat frequency well outside it (repairfaq: tvvlockl).",
-      "help": "Vertical oscillator offset from field rate, in Hz. Three regimes, and the boundaries between them are smooth.\n\nInside the hold-in range (+/-0.15Hz) the loop still locks, but only by running at a standing phase error proportional to the detune: the picture does NOT move, it sits STILL and DISPLACED, up to half a screen out at the edge, with the black VBI bar parked across it. This is what a misadjusted vertical hold usually looks like.\n\nPast hold-in the loop sheds whole frames. The slip rate leaves zero at the boundary, so the picture creeps, hesitates at the sync pulse, tears free, settles, and creeps again - exactly like chasing the knob on a motel TV. Only well outside hold-in does it roll at the raw beat frequency: downward if the oscillator runs fast, upward if slow.",
+      "help": "Vertical oscillator offset from field rate, in Hz. Three regimes, and the boundaries between them are smooth.\n\nInside the hold-in range (+/-0.15Hz) the loop still locks, but only by running at a standing phase error proportional to the detune: the picture does NOT move, it sits STILL and DISPLACED, up to half a screen out at the edge, with the black VBI bar parked across it. This is what a misadjusted vertical hold usually looks like.\n\nPast hold-in the loop sheds whole frames. The slip rate leaves zero at the boundary, so the picture creeps, hesitates at the sync pulse, tears free, settles, and creeps again - exactly like chasing the knob on a motel TV. Only well outside hold-in does it roll at the raw beat frequency: downward if the oscillator runs fast, upward if slow. A rolling picture keeps the tube drawing, which costs power; inside hold-in it stands still and the tube can rest.",
       "range_note": "beyond +/-3 Hz the roll rate keeps rising (about the offset in frames per second); against a 60 Hz panel it aliases past ~+/-30 Hz - the picture strobes rather than rolls",
       "bounded_by": [
         {
@@ -923,7 +962,7 @@
       "unit": "Hz",
       "knob": "rotary",
       "desc": "Horizontal AFC offset. Inside hold-in the picture is simply shifted sideways by a standing phase error, wrapping with the sync bar visible. Past hold-in the line oscillator free-runs and successive lines shear into slanted 'venetian blind' bands, collapsing into barber-pole hash at large offsets.",
-      "help": "Horizontal AFC offset in Hz, against the 15734Hz line rate. Same three regimes as the vertical hold.\n\nInside hold-in (+/-45Hz) every line still starts on time relative to its neighbours, so there is no shear: the whole picture just sits sideways by the standing phase error and wraps at the edge with the sync bar showing. A horizontal hold set slightly wrong displaces the image, it does not shred it.\n\nPast hold-in the line oscillator free-runs, so each line starts later than the one above and the picture shears into the diagonal venetian blind, growing out of the displaced image rather than appearing all at once. Large offsets collapse it into barber-pole hash. Capture range on real sets was around +/-500Hz; hold-in here is narrower so the knob's range still reaches the tear it exists to show.",
+      "help": "Horizontal AFC offset in Hz, against the 15734Hz line rate. Same three regimes as the vertical hold.\n\nInside hold-in (+/-45Hz) every line still starts on time relative to its neighbours, so there is no shear: the whole picture just sits sideways by the standing phase error and wraps at the edge with the sync bar showing. A horizontal hold set slightly wrong displaces the image, it does not shred it.\n\nPast hold-in the line oscillator free-runs, so each line starts later than the one above and the picture shears into the diagonal venetian blind, growing out of the displaced image rather than appearing all at once. Large offsets collapse it into barber-pole hash. Capture range on real sets was around +/-500Hz; hold-in here is narrower so the knob's range still reaches the tear it exists to show. A drifting picture keeps the tube drawing, which costs power; inside hold-in it stands still and the tube can rest.",
       "range_note": "beyond +/-400 Hz the shear and drift keep growing; past ~+/-8 kHz the tear aliases against the line pitch into hash and the sync bar becomes a smear",
       "bounded_by": [
         {
@@ -949,7 +988,7 @@
       "label": "HUM BAR",
       "knob": "rotary",
       "desc": "Power-supply ripple leaking into video: one broad dark band drifting slowly up the screen (59.94Hz field vs 60Hz mains beat ~8s/pass).",
-      "help": "Power-supply ripple leaking into video: one broad dark band drifting up the screen. Its slow crawl is the beat between the 59.94Hz field rate and 60Hz mains. Bad filter caps = crank it. Also scallops the raster edges slightly at high values.",
+      "help": "Power-supply ripple leaking into video: one broad dark band drifting up the screen. Its slow crawl is the beat between the 59.94Hz field rate and 60Hz mains. Bad filter caps = crank it. Also scallops the raster edges slightly at high values. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "range_note": "above 1.0 the band drives the picture below zero (a black bar); below 0 the bar brightens instead of darkening",
       "bounded_by": [
         {
@@ -967,10 +1006,10 @@
     "hum_period": {
       "define": "CRT_HUM_PERIOD",
       "type": "float",
-      "default": 8.0,
+      "default": 16.7,
       "min": 4.0,
       "max": 30.0,
-      "step": 0.5,
+      "step": 0.1,
       "group": "artifacts",
       "label": "HUM DRIFT",
       "unit": "s",
@@ -1009,7 +1048,7 @@
       "label": "EMI",
       "knob": "rotary",
       "desc": "External magnetic interference: sub-pixel position jitter at mains-ish rates (fans, speakers, the neighbor's vacuum).",
-      "help": "Environmental magnetic interference: sub-pixel raster jitter from fans, speakers, fluorescent ballasts, or the neighbor's power tools. Position-dependent on real sets; here it's a gentle whole-raster shimmy.",
+      "help": "Environmental magnetic interference: sub-pixel raster jitter from fans, speakers, fluorescent ballasts, or the neighbor's power tools. Position-dependent on real sets; here it's a gentle whole-raster shimmy. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "range_note": "linear jitter amplitude (0.0012*value uv units): above 1 the picture visibly shimmies; at 0 or below skipped",
       "bounded_by": [
         {
@@ -1134,7 +1173,7 @@
       "label": "SNOW",
       "knob": "rotary",
       "desc": "Signal-chain noise grain (RF/amplifier). Terminals on direct video should sit near 0.",
-      "help": "Signal-chain grain. Terminals on direct video: ~0. RF-modulated inputs (VCR channel 3, antenna): 0.02-0.05 with visible sparkle. High values approach snow.",
+      "help": "Signal-chain grain. Terminals on direct video: ~0. RF-modulated inputs (VCR channel 3, antenna): 0.02-0.05 with visible sparkle. High values approach snow. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "range_note": "above 1.0 the modulation exceeds 100% and pixels flash black; at 0 or below skipped",
       "bounded_by": [
         {
@@ -1186,7 +1225,7 @@
       "label": "FLICKER",
       "knob": "rotary",
       "desc": "Field-rate luminance modulation residue. NOTE: at 60Hz panel refresh a true 60Hz flicker aliases; this is a slow-beat cosmetic stand-in, honestly labeled as such.",
-      "help": "Residual field-rate luminance modulation. Honest note: your panel refreshes at 60Hz, so true 60Hz CRT flicker cannot be reproduced — this is a slow-beat stand-in that suggests it. Keep small; it's the least physical knob here.",
+      "help": "Residual field-rate luminance modulation. Honest note: your panel refreshes at 60Hz, so true 60Hz CRT flicker cannot be reproduced — this is a slow-beat stand-in that suggests it. Keep small; it's the least physical knob here. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "range_note": "above 1.0 the modulation exceeds 100% and the picture blacks out on the beat troughs; below 0 just inverts the beat phase",
       "bounded_by": [
         {
@@ -1421,7 +1460,7 @@
       "label": "REFRESH DROOP",
       "knob": "rotary",
       "desc": "Refresh-vs-scene-complexity flicker beat. A vector monitor redraws a display list every frame; a longer list (more strokes on screen) slips the refresh below the flicker-fusion threshold. Stroke density (measured into the APL slot in vector mode) drives the beat depth. NOTE: your panel is 60Hz, so like the raster FLICKER this is an honest slow-beat stand-in.",
-      "help": "The signature vector flicker: the more you draw, the slower it refreshes, the more it flickers. A vector CRT walks a display list of strokes once per frame — Asteroids caps at ~35 objects before it 'visibly slows down', Lunar Lander runs a punishing 41Hz, Cinematronics 38Hz. In vector mode the APL sense line is redefined to measure STROKE DENSITY (average beam current IS stroke density on a real vector tube), and that drives this flicker depth: a busy screen droops and beats harder than a sparse one. Honest note (same class as the raster FLICKER knob): a 60Hz panel cannot show true sub-60Hz field flicker, so this is a slow-beat cosmetic stand-in that suggests the refresh droop rather than reproducing it.",
+      "help": "The signature vector flicker: the more you draw, the slower it refreshes, the more it flickers. A vector CRT walks a display list of strokes once per frame — Asteroids caps at ~35 objects before it 'visibly slows down', Lunar Lander runs a punishing 41Hz, Cinematronics 38Hz. In vector mode the APL sense line is redefined to measure STROKE DENSITY (average beam current IS stroke density on a real vector tube), and that drives this flicker depth: a busy screen droops and beats harder than a sparse one. Honest note (same class as the raster FLICKER knob): a 60Hz panel cannot show true sub-60Hz field flicker, so this is a slow-beat cosmetic stand-in that suggests the refresh droop rather than reproducing it. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "range_note": "above 0.5 the modulation exceeds 100% on busy screens and the picture blacks out on beat troughs; below 0 inverts the beat",
       "bounded_by": [
         {
@@ -1442,7 +1481,7 @@
       "label": "TRACE GRAIN",
       "knob": "rotary",
       "desc": "Per-stroke intensity grain: fine luminance noise along the beam path (deflection-amp noise, beam-current ripple, DAC quantisation). Distinct from the full-frame snow of the NOISE knob — this only modulates lit strokes.",
-      "help": "Fine grain that rides ONLY the lit strokes, not the whole frame. Real vector traces shimmer slightly from deflection-amplifier noise, beam-current ripple, and DAC quantisation of the intensity levels — the trace is never perfectly even. This modulates per-stroke luminance with a little animated noise, leaving the black background untouched (that is the job of the NOISE / snow knob). Keep it small; a touch adds life to an otherwise glassy-clean stroke.",
+      "help": "Fine grain that rides ONLY the lit strokes, not the whole frame. Real vector traces shimmer slightly from deflection-amplifier noise, beam-current ripple, and DAC quantisation of the intensity levels — the trace is never perfectly even. This modulates per-stroke luminance with a little animated noise, leaving the black background untouched (that is the job of the NOISE / snow knob). Keep it small; a touch adds life to an otherwise glassy-clean stroke. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "hard_max": 131000.0,
       "hard_why": "in vector mode the stroke drive is scaled by 1 + grain*(noise - 0.5): above ~131000 the bright half of the noise overflows the RGBA16F state texel (65504) at drive 1.0 and those stroke texels stick at inf until an erase",
       "range_note": "above 2 the modulation exceeds 100% and stroke texels flash dark; at 0 or below skipped",
@@ -1491,7 +1530,7 @@
       "label": "PPI SWEEP",
       "knob": "rotary",
       "desc": "Rotating radar sweep beam intensity; strongest on P7 where the blue write flash pumps the slow yellow layer.",
-      "help": "A rotating PPI sweep line, rendered before phosphor emission so P7 tubes get a blue-white write flash and yellow afterglow through the existing cascade model. This is a beam overlay, not a canned image: it respects curvature, glass, power envelope, noise, burn-in, and phosphor tint.",
+      "help": "A rotating PPI sweep line, rendered before phosphor emission so P7 tubes get a blue-white write flash and yellow afterglow through the existing cascade model. This is a beam overlay, not a canned image: it respects curvature, glass, power envelope, noise, burn-in, and phosphor tint. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "range_note": "linear gain: above 1 the sweep clips toward white; at 0 or below off",
       "bounded_by": [
         {
@@ -1769,7 +1808,7 @@
       "label": "ROLLING SCAN",
       "knob": "selector",
       "desc": "High-refresh temporal beam simulation: on >=120Hz displays, each panel frame excites only the band of rows the beam crossed, and the phosphor decay state does the rest — real scanning in TIME, not just space. auto = engages only when the measured refresh is >=110Hz; force = always (for testing).",
-      "help": "A real CRT does not show a full frame: at any instant only the freshly-struck rows glow at full power while the rest of the screen rides its phosphor decay. That temporal structure is what gives CRTs their motion clarity, and it needs panel refresh >= 2x the content rate (Blur Busters' insight). This implementation drives the beam-injection window through the state pass, so decay behind the sweep uses the SAME measured phosphor constants as everything else — physically stronger than post-hoc frame-splitting. At 60Hz the band mathematically covers the whole frame and the effect is an exact no-op. The shader MEASURES its own refresh rate (IIR of frame deltas in a data pixel) and 'auto' engages only above ~110Hz. HONESTY: this machine is 60Hz — the >=120Hz path compiles, self-gates, and follows the documented physics, but has not been validated on real high-refresh hardware yet. GAIN VS BLUR trades the brightness cost (duty-cycle dimming, Talbot-Plateau) against motion clarity.",
+      "help": "A real CRT does not show a full frame: at any instant only the freshly-struck rows glow at full power while the rest of the screen rides its phosphor decay. That temporal structure is what gives CRTs their motion clarity, and it needs panel refresh >= 2x the content rate (Blur Busters' insight). This implementation drives the beam-injection window through the state pass, so decay behind the sweep uses the SAME measured phosphor constants as everything else — physically stronger than post-hoc frame-splitting. At 60Hz the band mathematically covers the whole frame and the effect is an exact no-op. The shader MEASURES its own refresh rate (IIR of frame deltas in a data pixel) and 'auto' engages only above ~110Hz. HONESTY: this machine is 60Hz — the >=120Hz path compiles, self-gates, and follows the documented physics, but has not been validated on real high-refresh hardware yet. GAIN VS BLUR trades the brightness cost (duty-cycle dimming, Talbot-Plateau) against motion clarity. Keeps the tube drawing: the beam never stops, so the terminal redraws at every refresh even when nothing happens, which costs power.",
       "bounded_by": [
         {
           "param": "scan_rate",
@@ -1864,7 +1903,7 @@
       "label": "PDP DITHER",
       "knob": "rotary",
       "desc": "Plasma near-black spatiotemporal dither: the crawling dot noise in dark areas from quantized subfield levels.",
-      "help": "A plasma cell is binary per subfield: near-black shades don't exist natively and are synthesized by flickering whole cells on a rotating ordered-dither pattern plus error diffusion — the signature fizzing/crawling noise in shadows, visible even on static images. Coarse, slow and greenish on 2000-era panels; fine, fast and confined to the last few percent above black on a Kuro/ZT60.",
+      "help": "A plasma cell is binary per subfield: near-black shades don't exist natively and are synthesized by flickering whole cells on a rotating ordered-dither pattern plus error diffusion — the signature fizzing/crawling noise in shadows, visible even on static images. Coarse, slow and greenish on 2000-era panels; fine, fast and confined to the last few percent above black on a Kuro/ZT60. Keeps the tube drawing: while this is on, the terminal redraws at every refresh even when nothing happens, which costs power. At 0 the tube can rest.",
       "range_note": "above 1 the dither LSB grows and near-black posterizes to solid black cells; at 0 or below off",
       "bounded_by": [
         {
@@ -1922,6 +1961,104 @@
           "effect": "no effect - plasma only"
         }
       ]
+    },
+    "power_light": {
+      "define": "CRT_POWER_LIGHT",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 60.0,
+      "step": 0.5,
+      "group": "power",
+      "label": "FIRST LIGHT",
+      "knob": "rotary",
+      "desc": "Seconds from switch-on to the first light, at WARMUP RATE 1.0. 0 works it out from the set: valve sets 12 to 24 s, solid-state sets 7 to 12 s, late sets 3 to 7 s, plasma panels about 7 s.",
+      "help": "How long this set stays dark after the switch, at WARMUP RATE 1.0. A valve chassis waits for its valves and then for the EHT rectifier, whose heater the line stage feeds; a solid-state set waits only for the cathode of the tube. 0 works it out from the technology, ERA, TUBE AGE and the wear of the cathode (PRE-AGED). Each switch-on varies by a few per cent."
+    },
+    "power_rise": {
+      "define": "CRT_POWER_RISE",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 40.0,
+      "step": 0.5,
+      "group": "power",
+      "label": "FULL PICTURE",
+      "knob": "rotary",
+      "desc": "Seconds from the first light to a full, steady picture, at WARMUP RATE 1.0. 0 works it out from the set.",
+      "help": "How long the picture takes to grow from the first glow to full brightness, size and focus, at WARMUP RATE 1.0. Valve sets fill out from a dim, narrow, soft picture; solid-state sets fade up in place; late grille tubes come up quickly and balanced. 0 works it out from the set."
+    },
+    "power_off": {
+      "define": "CRT_POWER_OFF",
+      "type": "enum",
+      "default": "auto",
+      "values": {
+        "auto": 0,
+        "dot": 1,
+        "hold": 2,
+        "dump": 3,
+        "blank": 4
+      },
+      "group": "power",
+      "label": "SWITCH-OFF",
+      "knob": "selector",
+      "desc": "What a raster tube shows when it is switched off. dot: the frame collapses to a line, the line to a dot, and the dot fades as the charge drains (valve sets). hold: the frame stops between fields and a slow phosphor keeps the last page (data monitors). dump: the tube is driven hard on to empty its charge, so the picture washes out and closes to a bright line. blank: the guns are blanked while the scan still runs. auto chooses from ERA and the tube.",
+      "help": "The switch-off picture of a raster tube. dot: no beam dump; frame scan dies at once, line scan a fraction of a second later, and the charged tube keeps pulling electrons off a hot cathode. hold: a data monitor with no beam dump; the frame stops between fields. dump: the maker drove the tube hard on to empty the EHT while there was still some scan, which gives a white flash closing to a bright line. blank: tightly regulated late sets blank the guns at once. XY, storage and plasma displays have their own switch-off and ignore this. Sources: research/power-sequences-dossier.md."
+    },
+    "power_glow": {
+      "define": "CRT_POWER_GLOW",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 5.0,
+      "step": 0.05,
+      "group": "power",
+      "label": "AFTERGLOW",
+      "knob": "rotary",
+      "desc": "How long the switch-off dot and the glow of the still-hot cathodes last, as a multiple of what this set would show.",
+      "help": "Scales how long the light lasts after switch-off: the dot of a valve set, the page a data monitor keeps, the glow of the three cathodes in a colour set. Sets without a bleeder resistor held their charge, and the dot, for a long time."
+    },
+    "auto_degauss": {
+      "define": "CRT_AUTO_DEGAUSS",
+      "type": "enum",
+      "default": "auto",
+      "values": {
+        "auto": 0,
+        "on": 1,
+        "off": 2
+      },
+      "group": "power",
+      "label": "DEGAUSS AT ON",
+      "knob": "selector",
+      "desc": "Whether a colour tube is demagnetised at switch-on, with the thump of the coil. auto: colour sets with a tube younger than about 1964 (from TUBE AGE). A monochrome tube has no mask and never is.",
+      "help": "Automatic degaussing reached the industry in 1964 and runs each time the set is switched on; before that a serviceman did it by hand. A thermistor ramps the coil current down and must cool for minutes before the coil can do its full work again, so a quick restart hardly degausses. Monochrome tubes have no shadow mask and no coil."
+    },
+    "tube_age": {
+      "define": "CRT_TUBE_AGE",
+      "type": "float",
+      "default": -1.0,
+      "min": -1.0,
+      "max": 1.0,
+      "step": 0.05,
+      "group": "power",
+      "label": "TUBE AGE",
+      "knob": "rotary",
+      "desc": "How old the design of the tube is: 0 for the flat glass of the 1990s, 1 for the round tubes of about 1950. -1 works it out from CURVE RADIUS.",
+      "help": "The age of the tube design. An older tube heats longer, leaves a longer switch-off dot, and a colour tube older than about 1964 has no built-in degaussing. -1 takes it from the curvature of the glass, which stands in for the age: a portable with flat glass would be read as newer than it is."
+    },
+    "power_start": {
+      "define": "CRT_POWER_START",
+      "type": "enum",
+      "default": "cold",
+      "values": {
+        "cold": 0,
+        "warm": 1
+      },
+      "group": "power",
+      "label": "START",
+      "knob": "selector",
+      "desc": "How a freshly loaded shader starts: cold plays the switch-on sequence; warm starts as a set that has been running for an hour.",
+      "help": "cold: a fresh load plays the full switch-on of this set, as Ghostty does when a terminal opens. warm: the set has been on for an hour, and the power button then shows the real sequence."
     }
   }
 }

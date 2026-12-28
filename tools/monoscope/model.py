@@ -36,7 +36,7 @@ class Row:
     __slots__ = ("kind", "key", "gid", "label", "spec", "y")
 
     def __init__(self, kind, key=None, gid=None, label="", spec=None):
-        self.kind = kind      # 'header' | 'rotary' | 'switch' | 'selector' | 'button' | 'action' | 'swapstyle' | 'terminal'
+        self.kind = kind      # 'header' | 'rotary' | 'switch' | 'selector' | 'button' | 'action' | 'swapstyle' | 'conditioner' | 'terminal'
         self.key = key
         self.gid = gid
         self.label = label
@@ -156,6 +156,9 @@ class Model:
                 rows.append(Row("swapstyle", key="swap_style", gid=gid, label="SWAP STYLE",
                                 spec={"desc": "What a preset switch does with the previous tube's glow.",
                                       "help": "carry = the old phosphor's persistence carries over and is reinterpreted by the new tube (organic cross-preset ghosting — official behavior, not a bug). degauss = same, plus the coil thunk. fresh = new tube: instant clear via the erase nonce."}))
+                rows.append(Row("conditioner", key="conditioner", gid=gid, label="LINE CONDITIONER",
+                                spec={"desc": "Keeps noise, flicker, hum bar, EMI and interlace out of the set, so that a still picture stands still and the tube can rest.",
+                                      "help": "A box between the wall socket and the set. With these out, a terminal in which nothing happens is drawn twice a second and not at every refresh, which is most of what a tube costs a laptop. off = the tube as it is. battery = only while the computer runs on its battery; on mains everything comes back. always = in both cases. The knobs keep their values and only the picture changes. A slipping hold control and a radar sweep are set on purpose and stay."}))
                 rows.append(Row("terminal", key="font-size", gid=gid, label="FONT SIZE",
                                 spec={"desc": "Terminal font-size override for this tube (crt-overrides.conf).",
                                       "help": "Written to crt-overrides.conf and passed to the fork via --config-file; low-res tubes carry a font-size so the raster has room to breathe. 'default' clears the override. Range 6..40.",
@@ -201,7 +204,7 @@ class Model:
         return f in hay
 
     def row_modified(self, r, base=None):
-        if r.kind in ("header", "action", "swapstyle", "terminal", "button"):
+        if r.kind in ("header", "action", "swapstyle", "conditioner", "terminal", "button"):
             return False
         base = base if base is not None else self.baseline()
         return self.ctl.values.get(r.key) != base.get(r.key)

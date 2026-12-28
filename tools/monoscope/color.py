@@ -3,7 +3,7 @@
 The conversion core (``hsl_to_rgb``, ``hue_to_rgb``, ``hsv_to_rgb``,
 ``rgb_to_hsv``, ``lerp_rgb``, ``sample_hue_stops``, ``plasma_*``,
 ``breathing``) reproduces the Scanhound design-system spec
-(``~/Augments/Scanhound/docs/spec/01-color-and-motion.md``) exactly — same
+(``01-color-and-motion.md``) exactly — same
 truncation/rounding rules — so MONOSCOPE speaks the same color language as
 the rest of the operator's TUIs. Additions on top are the CRT-medium policy
 (``crt_safe``: saturation ceiling, so the shadow mask does not chop a pure

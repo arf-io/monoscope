@@ -156,10 +156,10 @@ float3 phosphorTint(int ph)
 float3 tauFor(int ph)
 {
     if (ph == 3) return float3(0.0003, 0.025, 0.0);
-    if (ph == 4) return float3(0.040, 1.20, 0.0);
+    if (ph == 4) return float3(0.040, 0.17, 0.0);
     if (ph == 5) return float3(0.0056, 0.040, 0.0);
     if (ph == 6) return float3(0.006, 0.350, 0.0);
-    if (ph == 7) return float3(0.0124, 0.080, 0.0);
+    if (ph == 7) return float3(0.00014, 0.025, 0.0);
     if (ph == 8) return float3(0.0004, 0.020, 0.0);
     if (ph == 9) return float3(0.00025, 8.0, 0.120);
     if (ph == 10) return float3(0.00015, 0.005, 0.0);
@@ -439,7 +439,38 @@ retains that state for the next frame.
 The existing libretro Slang pack remains the macOS-friendly shader pack for
 RetroArch/Slang-capable hosts. A true macOS whole-desktop overlay still needs a
 native ScreenCaptureKit/Metal app; this repo does not pretend that exists.
+
+## What this pack draws, and what it does not
+
+The `.fx` is a shader of its own, written by hand, and simpler than the two
+GLSL passes that the other packs are made from. Of the @TOTAL@ parameters it
+draws @DRAWN@. The others have no effect here, also where a preset sets them.
+
+Drawn: @DRAWN_LIST@.
+
+Not drawn:
+
+@MISSING_LIST@
 '''
+
+
+def not_drawn(params):
+    """The parameters that the .fx has no uniform for, by group."""
+    groups = {}
+    for key, spec in params.items():
+        if key not in PARAM_MAP and key not in ENUM_MAP:
+            groups.setdefault(spec["group"], []).append(key)
+    return groups
+
+
+def readme(params):
+    missing = not_drawn(params)
+    drawn = [k for k in params if k in PARAM_MAP or k in ENUM_MAP]
+    names = lambda keys: ", ".join("`%s`" % k for k in keys)
+    return (README.replace("@TOTAL@", str(len(params))).replace("@DRAWN@", str(len(drawn)))
+            .replace("@DRAWN_LIST@", names(drawn))
+            .replace("@MISSING_LIST@", "\n".join(
+                "- %s: %s" % (group, names(keys)) for group, keys in missing.items())))
 
 
 def load_params():
@@ -535,6 +566,7 @@ def main():
     ap.add_argument("--preset", action="append")
     args = ap.parse_args()
 
+    params = load_params()
     shaders = os.path.join(args.out, "Shaders")
     presets = os.path.join(args.out, "Presets")
     os.makedirs(shaders, exist_ok=True)
@@ -543,7 +575,7 @@ def main():
     with open(os.path.join(shaders, "monoscope.fx"), "w") as f:
         f.write(FX)
     with open(os.path.join(args.out, "README.md"), "w") as f:
-        f.write(README)
+        f.write(readme(params))
 
     vkb = os.path.join(args.out, "vkBasalt")
     os.makedirs(vkb, exist_ok=True)
@@ -552,7 +584,6 @@ def main():
         f.write(INSTALL_VKBASALT)
     os.chmod(installer, 0o755)
 
-    params = load_params()
     names = args.preset or preset_names()
     for name in names:
         with open(os.path.join(CRT, "presets", name + ".json")) as f:
@@ -564,6 +595,9 @@ def main():
 
     print("generated ReShade/gamescope pack: %d presets (.ini + vkBasalt "
           ".conf) -> %s" % (len(names), args.out))
+    missing = sum(len(keys) for keys in not_drawn(params).values())
+    print("the .fx draws %d of %d parameters; README.md names the others"
+          % (len(params) - missing, len(params)))
 
 
 if __name__ == "__main__":
