@@ -34,6 +34,11 @@
     "noise": 0.0,
     "hum_amp": 0.0,
     "emi_wobble": 0.0,
-    "abl": 0.3
+    "abl": 0.3,
+    "power_light": 4.0,
+    "power_rise": 1.0,
+    "power_off": "blank",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

@@ -124,5 +124,25 @@ class TestPresets(unittest.TestCase):
                     f"{fn}: mono phosphor {ph} must use mask_type none")
 
 
+    def test_the_mask_is_as_fine_as_the_tube(self):
+        """Regression: the presets had TV lines for triads, 41 to 82 % of what the width and pitch of the tube give."""
+        # width of the picture and pitch of the mask in mm; sources in the audit of 3 December 2026, item 13
+        known = {"applecolor-rgb-1987": (260, .26), "commodore-1084-1988": (264, .42), "commodore-1702-1983": (264, .64),
+                 "ibm-5153-cga-1983": (264, .38), "ibm-8513-vga-1987": (212, .28), "nec-multisync-1986": (264, .31),
+                 "tandy-cm11-1988": (264, .42), "tandy-cm5-1987": (264, .63), "sony-pvm1954q-1990": (366, .40),
+                 "sony-bvm-d24-2000": (482, .25), "sony-gdm-fw900-2000": (482, .25), "ikegami-htm1990r-2003": (366, .25),
+                 "zenith-system3-1978": (386, .71), "panasonic-edtv-2000": (920, 1.08), "pioneer-kuro-2008": (1107, .5766),
+                 "panasonic-zt60-2013": (1328, .6917)}
+        for name, (width, pitch) in known.items():
+            with self.subTest(preset=name), open(os.path.join(CRT_DIR, "presets", name + ".json")) as f:
+                self.assertAlmostEqual(json.load(f)["params"]["mask_triads"] * pitch / width, 1.0, delta=0.02)
+
+    def test_a_grille_with_a_known_pitch_names_its_damper_wires(self):
+        """"auto" goes by the number of triads, which says nothing of the size of the tube."""
+        for name in ("applecolor-rgb-1987", "sony-pvm1954q-1990", "sony-bvm-d24-2000", "sony-gdm-fw900-2000"):
+            with self.subTest(preset=name), open(os.path.join(CRT_DIR, "presets", name + ".json")) as f:
+                self.assertIn(json.load(f)["params"].get("damper_wires"), ("one", "two"))
+
+
 if __name__ == "__main__":
     unittest.main()

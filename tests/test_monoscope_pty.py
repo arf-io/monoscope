@@ -260,6 +260,20 @@ class PtyPanel:
                 return True
         return False
 
+    def wait_until(self, pred, timeout=30.0):
+        """Poll pred, draining the pty meanwhile: a loaded host is slow, and a
+        panel whose output nobody reads blocks."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.drain(quiet=0.1, timeout=0.4)
+            if pred():
+                return True
+        return False
+
+    def wait_exit(self, timeout=30.0):
+        self.wait_until(lambda: self.proc.poll() is not None, timeout)
+        return self.proc.wait(timeout=1)
+
     def send(self, keys):
         os.write(self.master, keys.encode())
 
@@ -274,6 +288,9 @@ class PtyPanel:
             os.close(self.master)
         except OSError:
             pass
+
+
+on_linux = unittest.skipIf(sys.platform == "darwin", "waits for a reload over D-Bus, which is how it is done on Linux")
 
 
 @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin", "needs a POSIX pty")
@@ -297,6 +314,11 @@ class MonoscopePtyCase(unittest.TestCase):
         with open(gdbus, "w") as f:
             f.write(FAKE_GDBUS)
         os.chmod(gdbus, 0o755)
+        # On macOS the reload is a signal to every Ghostty that runs: never to a real one from here.
+        pkill = os.path.join(bindir, "pkill")
+        with open(pkill, "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(pkill, 0o755)
         self.gdbus_log = os.path.join(base, "gdbus.log")
         self.base = base
         self.env = dict(os.environ)
@@ -318,6 +340,14 @@ class MonoscopePtyCase(unittest.TestCase):
         if self.panel is not None:
             self.panel.close()
         self._tmp.cleanup()
+
+    def reloaded(self):
+        try:
+            with open(self.gdbus_log) as f:
+                log = f.read()
+        except FileNotFoundError:
+            return False
+        return "reload-config" in log and "org.gtk.Actions.Activate" in log
 
     def open(self, rows, cols):
         self.panel = PtyPanel(rows, cols, self.env)
@@ -347,7 +377,7 @@ class MonoscopePtyCase(unittest.TestCase):
         self.assertTrue(p.wait_for("BRIGHTNESS"), "key did not dismiss the splash")
         p.send("q")
         p.drain(timeout=1.0)
-        self.assertEqual(p.proc.wait(timeout=5), 0)
+        self.assertEqual(p.wait_exit(), 0)
 
     def test_splash_is_skipped_when_stdin_is_not_a_tty(self):
         """A splash that waits for a key must never be entered where no key
@@ -373,7 +403,7 @@ class MonoscopePtyCase(unittest.TestCase):
         p = self.open(40, 160)
         p.send("q")
         p.drain(timeout=1.5)
-        p.proc.wait(timeout=5)
+        p.wait_exit()
         raw = bytes(p.screen.raw)
         self.assertIn(b"\x1b[?2026$p", raw)         # DECRQM went out
         self.assertIn(b"\x1b[6n", raw)              # REP probe went out
@@ -438,7 +468,7 @@ class MonoscopePtyCase(unittest.TestCase):
                 self.assertEqual(len(line), cols)
             p.send("q")
             p.drain(timeout=1.0)
-            self.assertEqual(p.proc.wait(timeout=5), 0)
+            self.assertEqual(p.wait_exit(), 0)
             p.close()
             self.panel = None
 
@@ -446,7 +476,7 @@ class MonoscopePtyCase(unittest.TestCase):
         p = self.open(40, 140)
         p.send("q")
         p.drain(timeout=1.5)
-        p.proc.wait(timeout=5)
+        p.wait_exit()
         raw = bytes(p.screen.raw)
         self.assertIn(b"\x1b[?1049h", raw)          # alt screen entered
         self.assertIn(b"\x1b[?1049l", raw)          # ... and left
@@ -461,13 +491,12 @@ class MonoscopePtyCase(unittest.TestCase):
         # every sync bracket is closed (close() emits one extra ESU on the way out)
         self.assertEqual(raw.count(b"\x1b[?2026h") + 1, raw.count(b"\x1b[?2026l"))
 
+    @on_linux
     def test_knob_change_regenerates_saves_and_reloads(self):
         p = self.open(40, 140)
         p.send("3")               # jump to SCAN
         p.send("\x1b[C")          # right: RASTER LINES +1
-        p.drain(timeout=1.0)
-        time.sleep(0.5)           # debounce
-        p.drain(timeout=1.0)
+        p.wait_until(self.reloaded)        # after the debounce
         st = json.load(open(os.path.join(self.base, "crt", "state.json")))
         self.assertIn("scan_lines", st["values"])
         self.assertTrue(os.path.exists(os.path.join(self.base, "shaders", "t.glsl")))
@@ -477,8 +506,9 @@ class MonoscopePtyCase(unittest.TestCase):
         self.assertIn("org.gtk.Actions.Activate", log)
         p.send("q")
         p.drain(timeout=1.0)
-        self.assertEqual(p.proc.wait(timeout=5), 0)
+        self.assertEqual(p.wait_exit(), 0)
 
+    @on_linux
     def test_bank_sort_cycles_and_apply(self):
         p = self.open(40, 160)
         p.send("p")
@@ -497,13 +527,12 @@ class MonoscopePtyCase(unittest.TestCase):
         self.assertTrue(p.wait_for("applied"))
         st = json.load(open(os.path.join(self.base, "crt", "state.json")))
         self.assertEqual(st["active_preset"], "conrac-reference-1978")
-        time.sleep(0.5)
-        p.drain(timeout=0.8)
+        p.wait_until(self.reloaded)
         with open(self.gdbus_log) as f:
             self.assertIn("reload-config", f.read())
         p.send("q")
         p.drain(timeout=1.0)
-        self.assertEqual(p.proc.wait(timeout=5), 0)
+        self.assertEqual(p.wait_exit(), 0)
 
     def test_type_a_value_and_help(self):
         p = self.open(40, 140)
@@ -515,10 +544,10 @@ class MonoscopePtyCase(unittest.TestCase):
         p.send("?")
         self.assertTrue(p.wait_for("TYPING A VALUE"))
         p.send("\x1b")
-        time.sleep(0.2)
+        self.assertTrue(p.wait_until(lambda: "TYPING A VALUE" not in p.screen.text()))
         p.send("q")
         p.drain(timeout=1.0)
-        self.assertEqual(p.proc.wait(timeout=5), 0)
+        self.assertEqual(p.wait_exit(), 0)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,27 @@
 
 using namespace metal;
 
+struct PowerOn
+{
+    float tLight;
+    float tRise;
+    float3 gun;
+    float h;
+    float v;
+    float focus;
+    float roll;
+    float skew;
+};
+
+struct PowerOff
+{
+    float2 span;
+    float beam;
+    float wash;
+    float spot;
+    float ember;
+};
+
 struct GhostCrtUniforms
 {
     float4 iResolution;
@@ -21,6 +42,7 @@ struct GhostCrtUniforms
     float crt_color_temp;
     float crt_tube_gamma;
     float crt_geom_mode;
+    float crt_curve_look;
     float crt_curve_radius;
     float crt_corner_radius;
     float crt_bezel;
@@ -45,6 +67,7 @@ struct GhostCrtUniforms
     float crt_mask_fade;
     float crt_damper_wires;
     float crt_phosphor;
+    float crt_color_mix;
     float crt_persistence;
     float crt_trail_tint;
     float crt_cursor_overdrive;
@@ -70,6 +93,7 @@ struct GhostCrtUniforms
     float crt_vector_mode;
     float crt_vector_beam_core;
     float crt_vector_beam_halo;
+    float crt_vector_halo_detail;
     float crt_vector_dot_gain;
     float crt_vector_edge_threshold;
     float crt_vector_flicker;
@@ -95,6 +119,13 @@ struct GhostCrtUniforms
     float crt_pdp_dither;
     float crt_pdp_contour;
     float crt_pdp_black_floor;
+    float crt_power_light;
+    float crt_power_rise;
+    float crt_power_off;
+    float crt_power_glow;
+    float crt_auto_degauss;
+    float crt_tube_age;
+    float crt_power_start;
 };
 
 struct monoscope_phosphor_state_out
@@ -103,9 +134,92 @@ struct monoscope_phosphor_state_out
 };
 
 static inline __attribute__((always_inline))
+float lightDelta(constant GhostCrtUniforms& gcu)
+{
+    return fast::clamp(gcu.iTimeDelta, 0.0, 0.100000001490116119384765625);
+}
+
+static inline __attribute__((always_inline))
+float clockDelta(constant GhostCrtUniforms& gcu)
+{
+    return fast::clamp(gcu.iTimeDelta, 0.0, 0.100000001490116119384765625);
+}
+
+static inline __attribute__((always_inline))
 float4 _CRT_SAMPLE(texture2d<float> t, sampler tSmplr, thread const float2& uv)
 {
     return t.sample(tSmplr, float2(uv.x, 1.0 - uv.y));
+}
+
+static inline __attribute__((always_inline))
+float advanceClock(thread const float& t, thread const float& dt, constant GhostCrtUniforms& gcu)
+{
+    float sum = fast::clamp(t + dt, 0.0, 4000.0);
+    float q = exp2(floor(log2(fast::max(sum, 9.9999997473787516355514526367188e-05))) - 10.0);
+    float steps = floor((sum / q) + fract(float(gcu.iFrame & 4095) * 0.61803400516510009765625));
+    return (steps + 0.25) * q;
+}
+
+static inline __attribute__((always_inline))
+float tubeAge(constant GhostCrtUniforms& gcu)
+{
+    float _423;
+    if (gcu.crt_tube_age >= 0.0)
+    {
+        _423 = fast::clamp(gcu.crt_tube_age, 0.0, 1.0);
+    }
+    else
+    {
+        _423 = 1.0 - smoothstep(1.5, 2.599999904632568359375, gcu.crt_curve_radius);
+    }
+    return _423;
+}
+
+static inline __attribute__((always_inline))
+float tubeWear()
+{
+    return 0.23999999463558197021484375;
+}
+
+static inline __attribute__((always_inline))
+float hash12(thread const float2& p)
+{
+    float3 p3 = fract(p.xyx * 0.103100001811981201171875);
+    p3 += float3(dot(p3, p3.yzx + float3(33.3300018310546875)));
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+static inline __attribute__((always_inline))
+PowerOn powerOnAt(thread const float& t, thread const float& nonce, constant GhostCrtUniforms& gcu)
+{
+    float ws = gcu.crt_warmup_time_scale;
+    float age = tubeAge(gcu);
+    float wear = tubeWear();
+    float2 param = float2(nonce, 11.69999980926513671875);
+    float jit = 0.920000016689300537109375 + (0.1599999964237213134765625 * hash12(param));
+    float lag = 0.0;
+    PowerOn s;
+    s.h = 1.0;
+    s.v = 1.0;
+    s.focus = 1.0;
+    s.roll = 0.0;
+    s.skew = 0.0;
+    s.tLight = (((12.0 + (6.0 * age)) + (6.0 * wear)) * ws) * jit;
+    s.tRise = ((8.0 + (5.0 * age)) + (5.0 * wear)) * ws;
+    lag = 0.449999988079071044921875;
+    if (gcu.crt_power_light > 0.0)
+    {
+        s.tLight = (gcu.crt_power_light * ws) * jit;
+    }
+    if (gcu.crt_power_rise > 0.0)
+    {
+        s.tRise = gcu.crt_power_rise * ws;
+    }
+    float k = (t - s.tLight) / fast::max(s.tRise, 0.001000000047497451305389404296875);
+    s.gun = float3(smoothstep(0.0, 1.0, k));
+    k = fast::clamp(k, 0.0, 1.0);
+    s.focus = 1.0 + (0.89999997615814208984375 * (1.0 - k));
+    return s;
 }
 
 static inline __attribute__((always_inline))
@@ -133,6 +247,12 @@ float measureAPL(texture2d<float> contentTexture, sampler contentTextureSmplr)
 }
 
 static inline __attribute__((always_inline))
+float autoDegauss(thread const float& seq, thread const float& kept)
+{
+    return 0.0;
+}
+
+static inline __attribute__((always_inline))
 float3 adjustChroma(thread const float3& c)
 {
     return c;
@@ -142,9 +262,107 @@ static inline __attribute__((always_inline))
 float3 signalToDrive(thread const float3& linearContent, constant GhostCrtUniforms& gcu)
 {
     float3 signal = powr(fast::max(linearContent, float3(0.0)), float3(0.4545454680919647216796875));
-    signal = (signal * gcu.crt_contrast) + float3(gcu.crt_brightness);
+    float3 param = signal;
+    signal = (adjustChroma(param) * gcu.crt_contrast) + float3(gcu.crt_brightness);
     signal = fast::clamp(signal, float3(0.0), float3(1.39999997615814208984375));
     return powr(signal, float3(gcu.crt_tube_gamma));
+}
+
+static inline __attribute__((always_inline))
+PowerOff powerOffAt(thread float& t, thread const float& nonce, constant GhostCrtUniforms& gcu)
+{
+    float age = tubeAge(gcu);
+    float2 param = float2(nonce, 7.900000095367431640625);
+    float jit = 0.87999999523162841796875 + (0.23999999463558197021484375 * hash12(param));
+    t /= jit;
+    PowerOff s;
+    s.span = float2(1.0);
+    s.beam = 1.0;
+    s.wash = 0.0;
+    s.spot = 0.006000000052154064178466796875;
+    s.ember = 0.0;
+    s.beam = 1.0 - smoothstep(0.0, 0.0500000007450580596923828125, t);
+    return s;
+}
+
+static inline __attribute__((always_inline))
+float3 beamSlab(thread const float3& x, thread const float& s, thread const float& spot)
+{
+    float3 a = (x + float3(s)) / float3(spot * 0.85000002384185791015625);
+    float3 b = (x - float3(s)) / float3(spot * 0.85000002384185791015625);
+    float3 wide = ((precise::tanh(fast::clamp(a, float3(-9.0), float3(9.0))) - precise::tanh(fast::clamp(b, float3(-9.0), float3(9.0)))) * 0.5) / float3(fast::max(s, 0.001000000047497451305389404296875));
+    float w2 = (spot * spot) + ((s * s) / 3.0);
+    float3 thin = (exp(((x * (-0.5)) * x) / float3(w2)) * 0.79799997806549072265625) / float3(sqrt(w2));
+    return mix(thin, wide, float3(smoothstep(1.0, 3.0, s / spot)));
+}
+
+static inline __attribute__((always_inline))
+float3 collapseDrive(thread const float2& uv, thread const float& t, thread const float& dt, thread const float& nonce, thread const float3& gun, constant GhostCrtUniforms& gcu, texture2d<float> contentTexture, sampler contentTextureSmplr)
+{
+    float param = t;
+    float param_1 = nonce;
+    PowerOff _655 = powerOffAt(param, param_1, gcu);
+    PowerOff s = _655;
+    bool _659 = s.beam < 9.9999997473787516355514526367188e-06;
+    bool _665;
+    if (_659)
+    {
+        _665 = s.ember < 9.9999997473787516355514526367188e-05;
+    }
+    else
+    {
+        _665 = _659;
+    }
+    if (_665)
+    {
+        return float3(0.0);
+    }
+    float _673;
+    if (t > 0.0)
+    {
+        _673 = fast::max(t - dt, 9.9999997473787516355514526367188e-05);
+    }
+    else
+    {
+        _673 = 0.0;
+    }
+    float param_2 = _673;
+    float param_3 = nonce;
+    PowerOff _685 = powerOffAt(param_2, param_3, gcu);
+    PowerOff was = _685;
+    float aspect = gcu.iResolution.x / gcu.iResolution.y;
+    float2 p = (uv * 2.0) - float2(1.0);
+    float2 spot = float2(s.spot / aspect, s.spot);
+    float3 gx = float3(0.0);
+    float3 gy = float3(0.0);
+    float2 split = (spot * 0.800000011920928955078125) * (float2(1.0) - fast::clamp(s.span, float2(0.0), float2(1.0)));
+    float3 lit = float3(0.0);
+    for (int i = 0; i < 16; i++)
+    {
+        float f = (float(i) + 0.5) / 16.0;
+        float2 span = fast::max(mix(was.span, s.span, float2(f)), float2(0.00200000009499490261077880859375));
+        float3 param_4 = float3(p.x) - (gx * split.x);
+        float param_5 = span.x;
+        float param_6 = spot.x;
+        float3 param_7 = float3(p.y) - (gy * split.y);
+        float param_8 = span.y;
+        float param_9 = spot.y;
+        float3 land = beamSlab(param_4, param_5, param_6) * beamSlab(param_7, param_8, param_9);
+        float2 mid = fast::clamp(p / span, float2(-1.0), float2(1.0));
+        float2 lo = fast::max(mid - (spot / span), float2(-1.0));
+        float2 hi = fast::min(mid + (spot / span), float2(1.0));
+        float2 r = fract((float2(0.75487768650054931640625, 0.56984031200408935546875) * float(i)) + float2(0.5));
+        float2 param_10 = (mix(lo, hi, r) * 0.5) + float2(0.5);
+        float3 param_11 = fetchContent(param_10, contentTexture, contentTextureSmplr);
+        float3 c = signalToDrive(param_11, gcu);
+        lit += (mix(c, float3(0.5), float3(s.wash)) * land);
+    }
+    lit *= (s.beam / 16.0);
+    float3 ex = (float3(p.x * aspect) - (gx * 0.070000000298023223876953125)) / float3(0.07500000298023223876953125);
+    float3 ey = (float3(p.y) - (gy * 0.070000000298023223876953125)) / float3(0.07500000298023223876953125);
+    lit += (exp(((ex * ex) + (ey * ey)) * (-0.5)) * s.ember);
+    lit *= gun;
+    return fast::min(lit, float3(1.0)) + ((float3(1.0) - exp((-fast::max(lit - float3(1.0), float3(0.0))) / float3(2.5))) * 2.5);
 }
 
 static inline __attribute__((always_inline))
@@ -181,28 +399,27 @@ float3 decayPiecewise3(thread const float3& s, thread const float& dt, constant 
     float param_2 = 0.00025000001187436282634735107421875;
     float param_3 = 0.100000001490116119384765625;
     float param_4 = 0.008000000379979610443115234375;
-    float _182 = decayPiecewise(param, param_1, param_2, param_3, param_4, gcu);
+    float _292 = decayPiecewise(param, param_1, param_2, param_3, param_4, gcu);
     float param_5 = s.y;
     float param_6 = dt;
-    float param_7 = 0.0;
-    float param_8 = 0.0;
-    float param_9 = 8.0;
-    float _192 = decayPiecewise(param_5, param_6, param_7, param_8, param_9, gcu);
+    float param_7 = 0.1500000059604644775390625;
+    float param_8 = 0.100000001490116119384765625;
+    float param_9 = 1.2000000476837158203125;
+    float _303 = decayPiecewise(param_5, param_6, param_7, param_8, param_9, gcu);
     float param_10 = s.z;
     float param_11 = dt;
     float param_12 = 0.0;
     float param_13 = 0.0;
     float param_14 = 0.0;
-    float _201 = decayPiecewise(param_10, param_11, param_12, param_13, param_14, gcu);
-    return float3(_182, _192, _201);
+    float _312 = decayPiecewise(param_10, param_11, param_12, param_13, param_14, gcu);
+    return float3(_292, _303, _312);
 }
 
 static inline __attribute__((always_inline))
-float hash12(thread const float2& p)
+float doseQuanta(thread const float& inc, thread const float& r)
 {
-    float3 p3 = fract(p.xyx * 0.103100001811981201171875);
-    p3 += float3(dot(p3, p3.yzx + float3(33.3300018310546875)));
-    return fract((p3.x + p3.y) * p3.z);
+    float p = inc / 0.0005000000237487256526947021484375;
+    return 0.0005000000237487256526947021484375 * (floor(p) + step(r, fract(p)));
 }
 
 static inline __attribute__((always_inline))
@@ -210,20 +427,48 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, constan
 {
     float2 res = gcu.iResolution.xy;
     float2 uv = fragCoord / res;
-    float dt = fast::clamp(gcu.iTimeDelta, 0.0, 0.100000001490116119384765625);
+    float dt = lightDelta(gcu);
+    float clockDt = clockDelta(gcu);
     float2 param = float2(0.5) / res;
     float4 histP0 = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param);
     float2 param_1 = float2(1.5, 0.5) / res;
     float4 histP1 = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param_1);
     bool initialized = histP1.w > 0.5;
-    float seqClock = histP0.x + dt;
+    float param_2 = histP0.x;
+    float param_3 = clockDt;
+    float seqClock = advanceClock(param_2, param_3, gcu);
     float storedPowerNonce = histP0.y;
     float storedDegaussNonce = histP0.z;
     float powerState = histP0.w;
     float warmClock = histP1.x;
     float aplIIR = histP1.y;
-    float degaussClock = histP1.z + dt;
+    float param_4 = histP1.z;
+    float param_5 = clockDt;
+    float degaussClock = advanceClock(param_4, param_5, gcu);
     bool powerOn = int(gcu.crt_power_on) != 0;
+    float2 param_6 = float2(8.5, 0.5) / res;
+    float4 histP8 = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param_6);
+    float3 _976;
+    if (initialized)
+    {
+        _976 = histP8.xyz;
+    }
+    else
+    {
+        _976 = float3(0.0);
+    }
+    float3 gun = _976;
+    float _985;
+    if (initialized)
+    {
+        _985 = histP8.w;
+    }
+    else
+    {
+        _985 = 0.0;
+    }
+    float banked = _985;
+    float coilCool = 1.0;
     if (!initialized)
     {
         seqClock = 0.0;
@@ -237,6 +482,27 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, constan
     {
         if (storedPowerNonce != float(int(gcu.crt_power_nonce)))
         {
+            bool wasOn = powerState > 0.5;
+            if (wasOn && (!powerOn))
+            {
+                float param_7 = 0.0;
+                float param_8 = storedPowerNonce;
+                PowerOn full = powerOnAt(param_7, param_8, gcu);
+                banked = fast::min(banked + seqClock, full.tLight + full.tRise);
+            }
+            else
+            {
+                if ((!wasOn) && powerOn)
+                {
+                    banked *= exp((-seqClock) / fast::max(25.0 * gcu.crt_warmup_time_scale, 0.001000000047497451305389404296875));
+                    gun = float3(0.0);
+                }
+                else
+                {
+                    banked = 0.0;
+                    gun = float3(0.0);
+                }
+            }
             seqClock = 0.0;
             storedPowerNonce = float(int(gcu.crt_power_nonce));
             powerState = float(powerOn);
@@ -247,27 +513,29 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, constan
             storedDegaussNonce = float(int(gcu.crt_degauss_nonce));
         }
     }
-    float _415;
+    float _1080;
     if (powerOn)
     {
-        _415 = fast::min(warmClock + dt, 3600.0);
+        _1080 = clockDt;
     }
     else
     {
-        _415 = fast::max(warmClock - (3.0 * dt), 0.0);
+        _1080 = (-3.0) * clockDt;
     }
-    warmClock = _415;
+    float param_9 = warmClock;
+    float param_10 = _1080;
+    warmClock = advanceClock(param_9, param_10, gcu);
     float aplNow = measureAPL(contentTexture, contentTextureSmplr);
-    float _434;
+    float _1096;
     if (initialized)
     {
-        _434 = mix(aplNow, aplIIR, exp((-dt) / 0.119999997317790985107421875));
+        _1096 = mix(aplNow, aplIIR, exp((-dt) / 0.119999997317790985107421875));
     }
     else
     {
-        _434 = aplNow;
+        _1096 = aplNow;
     }
-    aplIIR = _434;
+    aplIIR = _1096;
     float rollPhase = 0.0;
     float rollPrev = 0.0;
     float estHz = 60.0;
@@ -293,22 +561,79 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, constan
                 }
                 else
                 {
-                    fragColor = float4(0.0);
+                    if ((x >= 6.0) && (x < 9.0))
+                    {
+                        float t = seqClock + banked;
+                        float2 param_11 = float2(6.5, 0.5) / res;
+                        float4 p6 = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param_11);
+                        float4 p7 = float4(0.0);
+                        float4 p8 = float4(gun, banked);
+                        if (powerOn)
+                        {
+                            float param_12 = t;
+                            float param_13 = storedPowerNonce;
+                            PowerOn on = powerOnAt(param_12, param_13, gcu);
+                            float light = dot(on.gun, float3(0.2989999949932098388671875, 0.58700001239776611328125, 0.114000000059604644775390625));
+                            float kept = 1.0 - fast::clamp(banked / fast::max(on.tLight + on.tRise, 0.001000000047497451305389404296875), 0.0, 1.0);
+                            p6 = float4(on.h, on.v, light, on.focus);
+                            float param_14 = seqClock;
+                            float param_15 = kept;
+                            p7 = float4(on.roll, on.skew, autoDegauss(param_14, param_15), t - on.tLight);
+                            p8.x = on.gun.x;
+                            p8.y = on.gun.y;
+                            p8.z = on.gun.z;
+                        }
+                        else
+                        {
+                            p6.z = dot(gun, float3(0.2989999949932098388671875, 0.58700001239776611328125, 0.114000000059604644775390625)) * exp((-seqClock) / 0.0500000007450580596923828125);
+                            p7.w = 1.0;
+                            if (!initialized)
+                            {
+                                p6 = float4(1.0, 1.0, 0.0, 1.0);
+                            }
+                        }
+                        float4 _1256;
+                        if (x < 7.0)
+                        {
+                            _1256 = p6;
+                        }
+                        else
+                        {
+                            _1256 = (x < 8.0) ? p7 : p8;
+                        }
+                        fragColor = _1256;
+                    }
+                    else
+                    {
+                        fragColor = float4(0.0);
+                    }
                 }
             }
         }
         return;
     }
-    float2 param_2 = uv;
-    float3 content = fetchContent(param_2, contentTexture, contentTextureSmplr);
-    float3 param_3 = content;
-    content = adjustChroma(param_3);
-    float3 param_4 = content;
-    float3 drive = signalToDrive(param_4, gcu);
+    float2 src = uv;
+    float2 param_16 = src;
+    float3 content = fetchContent(param_16, contentTexture, contentTextureSmplr);
+    float3 param_17 = content;
+    float3 drive = signalToDrive(param_17, gcu);
     float ablComp = 1.0 / (1.0 + ((gcu.crt_abl * fast::max(aplIIR - 0.3499999940395355224609375, 0.0)) * 2.2000000476837158203125));
     drive *= ablComp;
-    float beamOn = float(powerOn);
-    drive *= beamOn;
+    float3 _1296;
+    if (powerOn)
+    {
+        _1296 = drive * gun;
+    }
+    else
+    {
+        float2 param_18 = uv;
+        float param_19 = seqClock;
+        float param_20 = dt;
+        float param_21 = storedPowerNonce;
+        float3 param_22 = gun;
+        _1296 = collapseDrive(param_18, param_19, param_20, param_21, param_22, gcu, contentTexture, contentTextureSmplr);
+    }
+    drive = _1296;
     float mdrive = dot(drive, float3(0.2989999949932098388671875, 0.58700001239776611328125, 0.114000000059604644775390625));
     drive = float3(mdrive, 0.0, 0.0);
     if ((gcu.crt_cursor_overdrive > 0.0) && false)
@@ -318,68 +643,93 @@ void mainImage(thread float4& fragColor, thread const float2& fragCoord, constan
         {
             float2 cpos = float2(-1000000.0);
             float2 csz = float2(0.0);
-            bool _568 = fragCoord.x >= cpos.x;
-            bool _579;
-            if (_568)
+            bool _1351 = fragCoord.x >= cpos.x;
+            bool _1362;
+            if (_1351)
             {
-                _579 = fragCoord.x <= (cpos.x + csz.x);
+                _1362 = fragCoord.x <= (cpos.x + csz.x);
             }
             else
             {
-                _579 = _568;
+                _1362 = _1351;
             }
-            bool inX = _579;
-            bool _585 = fragCoord.y <= cpos.y;
-            bool _596;
-            if (_585)
+            bool inX = _1362;
+            bool _1368 = fragCoord.y <= cpos.y;
+            bool _1379;
+            if (_1368)
             {
-                _596 = fragCoord.y >= (cpos.y - csz.y);
+                _1379 = fragCoord.y >= (cpos.y - csz.y);
             }
             else
             {
-                _596 = _585;
+                _1379 = _1368;
             }
-            bool inY = _596;
+            bool inY = _1379;
             if (inX && inY)
             {
                 drive *= (1.0 + (gcu.crt_cursor_overdrive * exp((-age) / 0.039999999105930328369140625)));
             }
         }
     }
-    float2 param_5 = uv;
-    float4 hist = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param_5);
-    float3 param_6 = hist.xyz;
-    float param_7 = dt;
-    float3 excited = decayPiecewise3(param_6, param_7, gcu);
-    float2 param_8 = float2(2.5, 0.5) / res;
-    float4 histP2n = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param_8);
-    bool _641;
+    float2 param_23 = uv;
+    float4 hist = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param_23);
+    float3 param_24 = hist.xyz;
+    float param_25 = dt;
+    float3 excited = decayPiecewise3(param_24, param_25, gcu);
+    float2 param_26 = float2(2.5, 0.5) / res;
+    float4 histP2n = _CRT_SAMPLE(historyTexture, historyTextureSmplr, param_26);
+    bool _1423;
     if (initialized)
     {
-        _641 = histP2n.x != float(int(gcu.crt_erase_nonce));
+        _1423 = histP2n.x != float(int(gcu.crt_erase_nonce));
     }
     else
     {
-        _641 = initialized;
+        _1423 = initialized;
     }
-    if (_641)
+    if (_1423)
     {
         excited = float3(0.0);
+        hist.x = 0.0;
+        hist.y = 0.0;
+        hist.z = 0.0;
     }
     float blue = fast::max(drive.x, excited.x);
-    float yPrev = hist.y * exp((-dt) / (8.0 * fast::max(gcu.crt_persistence, 0.001000000047497451305389404296875)));
     float yTarget = blue * 0.85000002384185791015625;
-    float yellow = mix(yPrev, fast::max(yTarget, yPrev), 1.0 - exp((-dt) / 0.119999997317790985107421875));
+    float yellow = hist.y;
+    int _1447;
+    if (dt > 0.0500000007450580596923828125)
+    {
+        _1447 = int(ceil((dt * 60.0) - 0.00999999977648258209228515625));
+    }
+    else
+    {
+        _1447 = 1;
+    }
+    int ySteps = _1447;
+    float yDt = dt / float(ySteps);
+    for (int i = 0; i < ySteps; i++)
+    {
+        float param_27 = yellow;
+        float param_28 = yDt;
+        float param_29 = 0.1500000059604644775390625;
+        float param_30 = 0.100000001490116119384765625;
+        float param_31 = 1.2000000476837158203125;
+        float _1480 = decayPiecewise(param_27, param_28, param_29, param_30, param_31, gcu);
+        float yPrev = _1480;
+        yellow = mix(yPrev, fast::max(yTarget, yPrev), 1.0 - exp((-yDt) / 0.119999997317790985107421875));
+    }
     float3 newState = float3(blue, yellow, 0.0);
     float dose = hist.w;
     float emitLum = newState.x;
-    float inc = ((emitLum * dt) * 9.6999996458180248737335205078125e-05) * gcu.crt_burnin_rate;
+    float inc = ((emitLum * clockDt) * 9.6999996458180248737335205078125e-05) * gcu.crt_burnin_rate;
     if (inc > 0.0)
     {
-        float p = inc / 0.0005000000237487256526947021484375;
-        float2 param_9 = fragCoord + float2(fract(gcu.iTime) * 917.0, 0.0);
-        float r = hash12(param_9);
-        dose += (0.0005000000237487256526947021484375 * step(r, p));
+        float2 param_32 = fragCoord + float2(fract(gcu.iTime) * 917.0, 0.0);
+        float r = hash12(param_32);
+        float param_33 = inc;
+        float param_34 = r;
+        dose += doseQuanta(param_33, param_34);
         dose = fast::min(dose, 1.0);
     }
     fragColor = float4(newState, dose);
@@ -395,4 +745,3 @@ fragment monoscope_phosphor_state_out monoscope_phosphor_state(constant GhostCrt
     out.FragColor = param;
     return out;
 }
-

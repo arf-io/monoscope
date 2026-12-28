@@ -7,7 +7,7 @@
 # grabs frames; vkBasalt is enabled on the child via ENABLE_VKBASALT=1 +
 # VKBASALT_CONFIG_FILE (generated per-preset conf, fx path resolved).
 #
-# Assertions per preset: vkBasalt log reaches "created ReshadeEffect" with
+# Assertions per preset: vkBasalt log says that the effect was made, with
 # zero FX compile errors; captured frame is non-black; period-3 column
 # energy (aperture grille) exceeds the control run by >= 5x. For the
 # low-scanline preset, row-periodicity must also beat control.
@@ -127,7 +127,7 @@ for preset in trinitron-pvm commodore-1702-1983; do
     log="$WORK/$preset/vkbasalt.log"
     # vkBasalt logs to stderr of the app when no log file support; accept
     # either the dedicated log or the run log.
-    if ! grep -hq "created ReshadeEffect" "$log" "$WORK/$preset/run.log" \
+    if ! grep -hqE "finished creating Reshade effect|created reshade shaderModule" "$log" "$WORK/$preset/run.log" \
             2>/dev/null; then
         echo "FAIL($preset): effect did not compile"; fails=$((fails+1))
     fi

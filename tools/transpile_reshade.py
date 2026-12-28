@@ -64,7 +64,74 @@ ENUM_MAP = {
     },
     "mask_type": {"none": 0, "grille": 1, "slot": 2, "delta": 3},
     "geom_mode": {"flat": 0, "cylindrical": 1, "spherical": 2},
+    "power_start": {"cold": 0, "warm": 1},
 }
+ENUM_UNIFORMS = {"phosphor": "Ghost_Phosphor", "mask_type": "Ghost_MaskType", "geom_mode": "Ghost_Geometry",
+                 "power_start": "Ghost_PowerStart"}
+
+# What only shows through the numbers that switching_on() makes of it.
+DERIVED = {
+    "era": ("Ghost_FirstLight", "Ghost_FullPicture", "Ghost_ColdFocus", "Ghost_ColdWidth", "Ghost_ColdHeight"),
+    "tube_age": ("Ghost_FirstLight", "Ghost_FullPicture", "Ghost_ColdWidth"),
+    "warmup_time_scale": ("Ghost_FirstLight", "Ghost_FullPicture", "Ghost_WarmGain"),
+    "power_light": ("Ghost_FirstLight",),
+    "power_rise": ("Ghost_FullPicture",),
+}
+
+
+def hash12(x, y):
+    """hash12 of the shaders."""
+    a, b = (x * 0.1031) % 1.0, (y * 0.1031) % 1.0
+    d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33)
+    return ((a + d + b + d) * (a + d)) % 1.0
+
+
+def switching_on(params, values):
+    """{uniform: value}: how this set comes on, by the rules of powerOnAt() in templates/phosphor-state.glsl.tmpl. That
+    shader is compiled for one preset; this one is the same for all, so the rules are applied here. Its chance of
+    8 % from one switch-on to the next is left out."""
+    v = {key: values.get(key, spec["default"]) for key, spec in params.items()}
+    scale, wear = v["warmup_time_scale"], min(max(v["burnin_vintage"], 0.0), 1.0)
+    bend = min(max((v["curve_radius"] - 1.5) / 1.1, 0.0), 1.0)
+    age = min(v["tube_age"], 1.0) if v["tube_age"] >= 0.0 else 1.0 - bend * bend * (3.0 - 2.0 * bend)
+    colour = v["phosphor"] in ("p22", "p22_d93")
+    focus = width = height = 1.0
+    lag = 0.0
+    if v["phosphor"] == "pdp":
+        light, rise = 7.0 * scale, 0.12
+    elif v["phosphor"] == "dvst":
+        light, rise = 16.0 * scale, 10.0 * scale
+    else:
+        vector, valves = v["vector_mode"] != "off", v["era"] == "tube60s"
+        if vector or v["era"] == "ss80s":
+            light, rise, lag = (7.0 + 5.0 * wear) * scale, (5.0 + 6.0 * wear) * scale, 0.35
+        elif valves:
+            light, rise, lag = (12.0 + 6.0 * (age + wear)) * scale, (8.0 + 5.0 * (age + wear)) * scale, 0.45
+        else:
+            light, rise, lag = (3.0 + 4.0 * wear) * scale, 2.6 * scale, 0.15
+            if colour and v["mask_type"] == "grille":
+                light, rise, lag = light + 1.2 * scale, 0.9 * scale, 0.04
+        if vector:
+            focus, width = 1.7, 1.0 + 0.04 * v["hv_breathing"]
+            height = width
+        elif not colour and (v["geom_mode"] == "flat" or v["phosphor"] == "p7"):
+            focus = 1.9         # an instrument keeps its size
+        elif valves:
+            focus, width, height = 2.02, (0.58 - 0.08 * age) / 0.5 ** 0.5, 0.57 / 0.5 ** 0.5
+        else:
+            focus, width = 1.35 + 0.5 * wear, 1.0 - 0.05 * v["hv_breathing"]
+            height = width
+    light = v["power_light"] * scale if v["power_light"] > 0.0 else light
+    rise = v["power_rise"] * scale if v["power_rise"] > 0.0 else rise
+    lag = lag + 0.4 * wear if colour else 0.0
+    late = [lag * hash12(v["h_bandwidth"] * 0.137 + v["curve_radius"] * 3.1, v["glass_tint"] * 57.0 + gun) for gun in (1, 2, 3)]
+    return {"Ghost_FirstLight": light, "Ghost_FullPicture": rise, "Ghost_RedLate": late[0], "Ghost_GreenLate": late[1],
+            "Ghost_BlueLate": late[2], "Ghost_ColdFocus": focus, "Ghost_ColdWidth": width, "Ghost_ColdHeight": height,
+            "Ghost_WarmGain": 0.0 if v["phosphor"] == "pdp" else max(300.0 * scale, 1.0)}
+
+
+def is_drawn(key):
+    return key in PARAM_MAP or key in ENUM_MAP or key in DERIVED
 
 
 FX = r'''// monoscope whole-screen CRT for ReShade and gamescope.
@@ -121,6 +188,16 @@ uniform float Ghost_VectorTrace < ui_label = "Vector beam"; ui_min = 0.0; ui_max
 uniform float Ghost_RadarOverlay < ui_label = "PPI graticule"; ui_min = 0.0; ui_max = 1.0; ui_step = 0.01; > = 0.0;
 uniform float Ghost_RadarSweep < ui_label = "PPI sweep"; ui_min = 0.0; ui_max = 1.0; ui_step = 0.01; > = 0.0;
 uniform float Ghost_RadarSweepRate < ui_label = "Sweep RPM"; ui_min = 1.0; ui_max = 60.0; ui_step = 0.5; > = 12.0;
+uniform int Ghost_PowerStart < ui_type = "combo"; ui_items = "cold: it warms up\0warm: it has been on\0"; ui_label = "Start"; > = 0;
+uniform float Ghost_FirstLight < ui_label = "First light after (s)"; ui_min = 0.0; ui_max = 30.0; ui_step = 0.05; > = 1.05;
+uniform float Ghost_FullPicture < ui_label = "From there to a full picture (s)"; ui_min = 0.0; ui_max = 30.0; ui_step = 0.05; > = 0.75;
+uniform float Ghost_RedLate < ui_label = "Red gun late"; ui_min = 0.0; ui_max = 0.9; ui_step = 0.01; > = 0.0;
+uniform float Ghost_GreenLate < ui_label = "Green gun late"; ui_min = 0.0; ui_max = 0.9; ui_step = 0.01; > = 0.0;
+uniform float Ghost_BlueLate < ui_label = "Blue gun late"; ui_min = 0.0; ui_max = 0.9; ui_step = 0.01; > = 0.0;
+uniform float Ghost_ColdFocus < ui_label = "Spot size at first light"; ui_min = 1.0; ui_max = 3.0; ui_step = 0.01; > = 1.35;
+uniform float Ghost_ColdWidth < ui_label = "Picture width at first light"; ui_min = 0.3; ui_max = 1.1; ui_step = 0.01; > = 1.0;
+uniform float Ghost_ColdHeight < ui_label = "Picture height at first light"; ui_min = 0.3; ui_max = 1.1; ui_step = 0.01; > = 1.0;
+uniform float Ghost_WarmGain < ui_label = "Brightness still rises for (s)"; ui_min = 0.0; ui_max = 300.0; ui_step = 1.0; > = 45.0;
 uniform float Ghost_FrameTime < source = "frametime"; hidden = true; >;
 uniform float Ghost_Timer < source = "timer"; hidden = true; >;
 
@@ -142,6 +219,38 @@ float hash12(float2 p)
     return frac((p3.x + p3.y) * p3.z);
 }
 
+// How far the set has come on: 0 at first light, 1 at a full picture. The timer
+// of the host starts with the effect, so nothing has to be remembered.
+float warmth()
+{
+    if (Ghost_PowerStart == 1) return 1.0;
+    return (Ghost_Timer * 0.001 - Ghost_FirstLight) / max(Ghost_FullPicture, 0.001);
+}
+
+float3 gunEmission()
+{
+    float3 late = float3(Ghost_RedLate, Ghost_GreenLate, Ghost_BlueLate);
+    return smoothstep(late, float3(1.0, 1.0, 1.0), warmth() * float3(1.0, 1.0, 1.0));
+}
+
+// The high voltage and the deflection settle a little before the light does.
+float settled()
+{
+    return smoothstep(0.0, 0.8, warmth());
+}
+
+float focusNow()
+{
+    return Ghost_Focus * lerp(Ghost_ColdFocus, 1.0, settled());
+}
+
+// A cathode goes on gaining emission after the picture is up.
+float cathodeGain()
+{
+    if (Ghost_PowerStart == 1 || Ghost_WarmGain <= 0.0) return 1.0;
+    return 1.0 - 0.25 * exp(-3.0 * Ghost_Timer * 0.001 / Ghost_WarmGain);
+}
+
 float3 phosphorTint(int ph)
 {
     if (ph == 3) return float3(0.23, 1.00, 0.34);
@@ -156,10 +265,10 @@ float3 phosphorTint(int ph)
 float3 tauFor(int ph)
 {
     if (ph == 3) return float3(0.0003, 0.025, 0.0);
-    if (ph == 4) return float3(0.040, 1.20, 0.0);
+    if (ph == 4) return float3(0.040, 0.17, 0.0);
     if (ph == 5) return float3(0.0056, 0.040, 0.0);
     if (ph == 6) return float3(0.006, 0.350, 0.0);
-    if (ph == 7) return float3(0.0124, 0.080, 0.0);
+    if (ph == 7) return float3(0.00014, 0.025, 0.0);
     if (ph == 8) return float3(0.0004, 0.020, 0.0);
     if (ph == 9) return float3(0.00025, 8.0, 0.120);
     if (ph == 10) return float3(0.00015, 0.005, 0.0);
@@ -195,7 +304,7 @@ float4 UpdateStatePS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     float dt = min(Ghost_FrameTime * 0.001, 0.1);
     float4 hist = tex2D(StateBSampler, uv);
-    float3 drive = signalToDrive(srgbToLinear(tex2D(BackBufferSampler, uv).rgb));
+    float3 drive = signalToDrive(srgbToLinear(tex2D(BackBufferSampler, uv).rgb)) * gunEmission();
     float mono = dot(drive, LUMA);
     float3 tau = tauFor(Ghost_Phosphor);
 
@@ -234,7 +343,7 @@ float2 warpToTube(float2 uv)
 float3 sampleVector(float2 uv)
 {
     float2 px = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT);
-    float sigma = max(Ghost_SpotSize * 1.8 * Ghost_Focus, 0.55);
+    float sigma = max(Ghost_SpotSize * 1.8 * focusNow(), 0.55);
     float3 acc = 0.0;
     float wsum = 0.0;
     [unroll] for (int y = -2; y <= 2; ++y) {
@@ -254,14 +363,14 @@ float3 sampleRaster(float2 uv)
     float srcY = uv.y * lines - 0.5;
     float y0 = floor(srcY);
     float aspect = BUFFER_WIDTH * BUFFER_RCP_HEIGHT;
-    float sigmaX = max(BUFFER_WIDTH / (Ghost_Bandwidth * aspect) * 0.45 * Ghost_Focus, 0.28);
+    float sigmaX = max(BUFFER_WIDTH / (Ghost_Bandwidth * aspect) * 0.45 * focusNow(), 0.28);
     float3 acc = 0.0;
     [unroll] for (int l = 0; l < 2; ++l) {
         float ly = y0 + l;
         float lineV = (ly + 0.5) / lines;
         float dy = srcY - ly;
         float lum = dot(tex2D(StateASampler, float2(uv.x, lineV)).rgb, LUMA);
-        float sigma = Ghost_SpotSize * (1.0 + Ghost_Bloom * 1.4 * pow(saturate(lum), 0.62)) * Ghost_Focus;
+        float sigma = Ghost_SpotSize * (1.0 + Ghost_Bloom * 1.4 * pow(saturate(lum), 0.62)) * focusNow();
         float wLine = exp(-0.5 * (dy / sigma) * (dy / sigma)) / (sigma * 2.5066283);
         float3 lineAcc = 0.0;
         float wsum = 0.0;
@@ -328,6 +437,7 @@ float3 maskWeight(float2 uv)
 float4 PresentPS(float4 pos : SV_Position, float2 uv0 : TEXCOORD) : SV_Target
 {
     float2 uv = warpToTube(uv0);
+    uv = (uv - 0.5) / lerp(float2(Ghost_ColdWidth, Ghost_ColdHeight), float2(1.0, 1.0), settled()) + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
         return float4(float3(0.0035 * (1.0 - Ghost_GlassTint),
                              0.0035 * (1.0 - Ghost_GlassTint),
@@ -337,7 +447,7 @@ float4 PresentPS(float4 pos : SV_Position, float2 uv0 : TEXCOORD) : SV_Target
     // "vector" is a reserved word in vkBasalt's FX parser — keep it out.
     float3 stroke = sampleVector(uv);
     float3 light = lerp(raster, stroke, saturate(Ghost_VectorTrace));
-    light += radarLight(uv);
+    light += radarLight(uv) * saturate(warmth());
 
     float2 px = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT);
     // Rotate the whole tap constellation per-pixel and per-frame, and sample
@@ -366,7 +476,7 @@ float4 PresentPS(float4 pos : SV_Position, float2 uv0 : TEXCOORD) : SV_Target
     }
 
     emitted *= maskWeight(uv0);
-    emitted *= Ghost_GlassTint;
+    emitted *= Ghost_GlassTint * cathodeGain();
 
     float2 p = uv0 * 2.0 - 1.0;
     float bezel = 1.0 - Ghost_Bezel * smoothstep(0.82, 1.12, length(p));
@@ -439,7 +549,44 @@ retains that state for the next frame.
 The existing libretro Slang pack remains the macOS-friendly shader pack for
 RetroArch/Slang-capable hosts. A true macOS whole-desktop overlay still needs a
 native ScreenCaptureKit/Metal app; this repo does not pretend that exists.
+
+## What this pack draws, and what it does not
+
+The `.fx` is a shader of its own, written by hand, and simpler than the two
+GLSL passes that the other packs are made from. Of the @TOTAL@ parameters it
+draws @DRAWN@. The others have no effect here, also where a preset sets them.
+
+Drawn: @DRAWN_LIST@.
+
+A set comes on as the preset says (`power_start`): cold, it warms up when the
+effect is loaded, and again when the host loads it anew, as vkBasalt does when
+a window changes its size; warm, the picture is there at once. In ReShade it is
+"Start", in a vkBasalt config `Ghost_PowerStart` (0 cold, 1 warm). Switching
+off is not drawn.
+
+Not drawn:
+
+@MISSING_LIST@
 '''
+
+
+def not_drawn(params):
+    """The parameters that the .fx has no uniform for, by group."""
+    groups = {}
+    for key, spec in params.items():
+        if not is_drawn(key):
+            groups.setdefault(spec["group"], []).append(key)
+    return groups
+
+
+def readme(params):
+    missing = not_drawn(params)
+    drawn = [k for k in params if is_drawn(k)]
+    names = lambda keys: ", ".join("`%s`" % k for k in keys)
+    return (README.replace("@TOTAL@", str(len(params))).replace("@DRAWN@", str(len(drawn)))
+            .replace("@DRAWN_LIST@", names(drawn))
+            .replace("@MISSING_LIST@", "\n".join(
+                "- %s: %s" % (group, names(keys)) for group, keys in missing.items())))
 
 
 def load_params():
@@ -474,11 +621,8 @@ def uniform_assignments(params, values):
         val = values.get(key, params[key]["default"])
         if isinstance(val, str):
             val = mapping[val]
-        out.append(({
-            "phosphor": "Ghost_Phosphor",
-            "mask_type": "Ghost_MaskType",
-            "geom_mode": "Ghost_Geometry",
-        }[key], fmt_ini(val)))
+        out.append((ENUM_UNIFORMS[key], fmt_ini(val)))
+    out += [(uniform, fmt_ini(val)) for uniform, val in switching_on(params, values).items()]
     return out
 
 
@@ -535,6 +679,7 @@ def main():
     ap.add_argument("--preset", action="append")
     args = ap.parse_args()
 
+    params = load_params()
     shaders = os.path.join(args.out, "Shaders")
     presets = os.path.join(args.out, "Presets")
     os.makedirs(shaders, exist_ok=True)
@@ -543,7 +688,7 @@ def main():
     with open(os.path.join(shaders, "monoscope.fx"), "w") as f:
         f.write(FX)
     with open(os.path.join(args.out, "README.md"), "w") as f:
-        f.write(README)
+        f.write(readme(params))
 
     vkb = os.path.join(args.out, "vkBasalt")
     os.makedirs(vkb, exist_ok=True)
@@ -552,7 +697,6 @@ def main():
         f.write(INSTALL_VKBASALT)
     os.chmod(installer, 0o755)
 
-    params = load_params()
     names = args.preset or preset_names()
     for name in names:
         with open(os.path.join(CRT, "presets", name + ".json")) as f:
@@ -564,6 +708,9 @@ def main():
 
     print("generated ReShade/gamescope pack: %d presets (.ini + vkBasalt "
           ".conf) -> %s" % (len(names), args.out))
+    missing = sum(len(keys) for keys in not_drawn(params).values())
+    print("the .fx draws %d of %d parameters; README.md names the others"
+          % (len(params) - missing, len(params)))
 
 
 if __name__ == "__main__":
