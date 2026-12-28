@@ -26,7 +26,12 @@
     "hum_amp": 0.008,
     "flicker": 0.004,
     "bezel": 0.45,
-    "cursor_overdrive": 0.9
+    "cursor_overdrive": 0.9,
+    "power_light": 7.0,
+    "power_rise": 5.0,
+    "power_off": "hold",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   },
   "terminal": {
     "font-size": 23

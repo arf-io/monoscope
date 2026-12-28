@@ -1,7 +1,7 @@
-# Monoscope — Design & Physics Reference
+# Ghostty CRT Simulation — Design & Physics Reference
 
-A physically grounded CRT monitor simulation built around a two-pass
-phosphor feedback pipeline, with an
+A physically-grounded CRT monitor simulation for Ghostty, built on the
+phosphor-feedback Ghostty fork (`ghostcrtty`), with an
 analog control surface (`crtctl`). Every simulated behavior traces to a
 measured or documented property of real hardware; every approximation is
 listed in "Honest approximations" below.
@@ -22,7 +22,7 @@ terminal frame (sRGB8, premult alpha)
            │  iChannel0
            ▼
 ┌──────────────────────┐
-│ PASS 2 crt-display    │   deflection geometry, power choreography,
+│ PASS 2 crt-display    │   deflection geometry, warm-up size,      
 │  (the optics)         │   sync errors, scanlines, mask, damper wires,
 └──────────┬───────────┘   halation, hum, degauss, glass, burn-in show
            │
@@ -33,10 +33,10 @@ terminal frame (sRGB8, premult alpha)
   injects a `#define` block (generated from `params.json`) at the
   `//@CRT_PARAMS@` marker and writes `~/.config/ghostty/shaders/`.
 - **Hot loop**: knob turn → regenerate → D-Bus `reload-config` →
-  A compatible host recompiles shaders when settings change. Feedback textures survive reload
+  Ghostty recompiles shaders in <1 s. Feedback textures survive reload
   (fork guarantee), so persistence/burn-in state is not lost while
   adjusting knobs.
-- **Shader-side state machine**: `iTime` never resets in the host renderer, so
+- **Shader-side state machine**: `iTime` never resets in Ghostty, so
   power/degauss events are signaled by *nonce* defines; the state pass
   stores the last-seen nonce in data pixels and restarts its sequence
   clock on change. First frame after load (blank history) is treated as
@@ -46,6 +46,33 @@ terminal frame (sRGB8, premult alpha)
   frame — so the nonce params are bounded (nominal and hard max 2048; the
   bump wraps at the max, `crtctl` `_bump_nonce`).
 
+### A tube at rest
+
+A picture that no longer changes need not be drawn at every refresh. A host
+that knows how long the glow of the last change lasts can go down to two
+frames a second after that. Not to none: a cathode goes on warming for
+minutes, a storage tube dims after 90 s, phosphor ages.
+
+- **Two times.** `lightDelta()` is what the light has gone through since the
+  last frame, `clockDelta()` what the clocks have. At every refresh both are
+  the frame time. After a rest a host that defines `GHOSTTY_TIME_STILL` gives
+  in `iTimeStill` how much of `iTimeDelta` the old picture was still on the
+  tube: the clocks take the whole gap, the afterglow of an erased letter
+  begins where it should. A host without it gets the clamped frame time for
+  both, as before.
+- **When it may rest** is worked out in `tools/crtctl` (`rest_times`) from the
+  decay constants of the phosphor, PERSISTENCE and TAIL TINT. A new page also
+  moves the beam limiter and the high voltage, which follow it in 120 ms, so
+  it gets 0.8 s at least; a blinking cursor does not, and gets the glow alone,
+  or no tube would ever rest between two blinks. After a load it is the length
+  of the power sequence. `tests/test_rest.py` holds these numbers against the
+  templates.
+- **What never rests.** Noise, flicker, hum bar, EMI, interlace, rolling scan,
+  a slipping hold control, a radar sweep, vector droop and grain, plasma
+  dither: these move for ever (`moving_params`). Every use of `iTime` and
+  `iFrame` in the templates is listed in `tests/test_rest.py`; a new one fails
+  there until somebody has sorted it.
+
 ### Data pixel protocol (state texture row 0)
 
 | Pixel | R | G | B | A |
@@ -54,6 +81,9 @@ terminal frame (sRGB8, premult alpha)
 | (1,0) | warm clock (cathode thermal, s) | APL (IIR, τ=120 ms) | degauss clock | initialized flag |
 | (2,0) *(DVST)* | erase clock (s since last erase) | stored erase nonce | stored↔live mismatch (IIR) | live ink coverage (256-probe fraction) |
 | (5,0) *(DVST)* | write clock (s since the draw pass began) | — | — | — |
+| (6,0) | raster width | raster height | beam or panel light | spot size multiplier |
+| (7,0) | vertical sync phase | line sync skew | built-in degauss | s since first light; raster height left once off |
+| (8,0) | red gun emission | green gun emission | blue gun emission | warm-up the cathode has banked (s) |
 
 DVST P2.a (ink coverage) and P5.r (write clock) together drive the
 progressive writing-beam sweep: `T_draw = (BASE + FULL·coverage)/write_rate`,
@@ -69,32 +99,34 @@ Full research dossiers were compiled from: repairfaq.org (Goldwasser CRT
 FAQs), EIA phosphor registrations (labguysworld / FH-Münster tables),
 Randall & Wilkins 1945 (trap-emptying decay), Blur Busters CRT simulator,
 libretro shader corpus (crt-geom, guest-advanced, Lottes, Megatron),
-int10h monochrome guide, Sony Trinitron history, patents (spot killer
-US5920339, degauss US6037716, AFC US3322894).
+int10h monochrome guide, Sony Trinitron history, patents (slot-mask screen
+US3988777, staggered apertures US3900757, spot killer US5920339, degauss
+US6037716, AFC US3322894).
 
 | Behavior | Model | Key numbers |
 |---|---|---|
-| Phosphor decay | Piecewise exponential, exact knee-crossing integration: τ_hi above knee, τ_lo tail below (approximates exp + power-law of sulfides) | P22R 1 ms (line emitter, no tail); P22G 0.4 ms + green tail (ZnS:Cu); P39 knee 0.25, tail 1.2 s; P4 "7% @ 33 ms" |
+| Phosphor decay | Piecewise exponential, exact knee-crossing integration: τ_hi above knee, τ_lo tail below (approximates exp + power-law of sulfides) | P22R 1 ms (line emitter, no tail); P22G 0.4 ms + green tail (ZnS:Cu); P39 10% at 150 ms; P4 10% in 0.3 ms, then a dim tail |
 | P7 cascade | Blue layer beam-driven; yellow layer pumped by blue *light* → visible rise lag (τ≈120 ms), seconds-long tail | The one slow-rise phosphor |
 | Gun/tone | Signal-domain brightness/contrast, gun gamma 2.35–2.55 relative to sRGB 2.2 | L ∝ V^γ, origin: triode drive |
 | ABL | Drive compression above APL threshold via IIR-sensed average | full-white dims; sparse text doesn't |
 | Beam spot | Gaussian scanline, σ grows with luminance (space charge), energy-normalized | crt-geom physics |
 | Bandwidth | Horizontal Gaussian from TVL knob | composite ≈300, PVM ≈600–800 |
 | Deconvergence | Per-channel weight-shifted taps, ~1.5× worse in corners | 0.2–2 px typical |
-| Masks | Grille (continuous stripes + damper wires at 1/3 & 2/3), slot (staggered bricks), delta (hex-packed triads); output-pixel locked; zfast luminance-fade + gain compensation | mono phosphor ⇒ **no mask**, enforced at compile time and by preset test |
-| Geometry | Quadratic warp: cylindrical (Trinitron, H-only) or spherical; radius in screen-heights (2–2.5 vintage, 3–5 FST) | pincushion/trapezoid/parallelogram/rotation pots |
-| Power on (tube60s) | heater delay → undeflected dot → H opens (bright line) → V unfolds with sync roll-in and skew settle | dot only on scan-independent-HV designs — solid-state sets by construction cannot show it |
-| Power on (ss80s) | degauss thunk (PTC decay τ≈0.45 s) + cathode fade-in + oversized raster settling | first light 5–20 s (scaled) |
-| Power off | V collapse → bright line (energy concentration, phosphor-saturation capped) → dot → charge-bleed fade; modern era: spot killer = clean 120 ms fade | repairfaq tvcbspo |
+| Masks | Grille (continuous stripes + damper wires at 1/3 & 2/3), slot (interleaved RGB phosphor strips behind vertically staggered apertures and bridge bars), delta (hex-packed triads); fractional pitch sampled at output-pixel centers; zfast luminance-fade + gain compensation is keyed to unanimated phosphor drive so startup cannot fade the fixed mask in or out | US3988777 describes each RGB strip set and vertically rowed slots separated by bridges; US3900757 claims adjacent aperture rows staggered by about half a period; mono phosphor ⇒ **no mask**, enforced at compile time and by preset test |
+| Geometry | Quadratic warp: cylindrical (Trinitron, H-only) or spherical; radius in screen-heights (2–2.5 vintage, 3–5 FST); FACE CURVE: strong (3–4 times a real tube, the default) or real | pincushion/trapezoid/parallelogram/rotation pots |
+| Power on, raster | Cathode emission scales the beam drive per gun; pass 2 applies raster size, focus and sync. Valve sets start narrow, soft and dim because line drive and EHT both lag; solid-state sets fade up in place; late grille sets appear quickly and balanced | first light 12 to 24 s (valve), 7 to 12 s (solid state), 3 to 7 s (late), all scaled; flyback EHT cannot exist before line scan, so no dot or line appears at switch-on |
+| Degauss | Built-in coil on colour tubes after 1964, thermistor decay; the panel button fires it on any set | mostly unseen at a cold start because the tube is still dark |
+| Power off, raster | Pass 1 writes the collapsing raster into the phosphor in face position, energy conserved and saturated, so line, dot and old picture fade with the tube's own persistence. Valve: frame scan, then line scan, then a dot fed by the EHT charge. Solid-state colour: beam driven on, flash, line. Late: guns blanked, or a raster that shrinks for about 0.12 s. Colour tubes keep three faint cathode images | Mullard 1963; US5184225; repairfaq |
+| Power on and off, other displays | XY: strokes fade up in place and the spot killer blanks them. Storage tube: fully written at switch-on, then erased; image lost when off. Plasma: no cathode, no collapse | Wells-Gardner and Tektronix 4010 manuals |
 | V-hold | Roll at beat frequency with AFC hesitation, VBI bar (7.5%) rides the seam, locks within ~±0.15 Hz | roll down = oscillator fast |
 | H-hold | Per-line shear → venetian-blind diagonal tear + wrapping sync bar | AFC capture ±500 Hz |
 | Hum bar | Dark band drifting up, period ≈8 s (59.94 vs 60 Hz beat) | 2–15% amplitude |
 | HV breathing | Size ∝ 1/√V, sag ≈1 kV/mA → bright scenes grow/bloom | ≤1.5% healthy |
 | Burn-in | Dose ∝ ∫luminance·dt (Coulomb aging), efficiency loss shows as darkening; stochastic rounding keeps sub-epsilon increments unbiased in fp16; optional pre-aged "vintage" ghost pattern | real: thousands of hours; knob compresses (documented) |
-| Halation/diffusion | Wide desaturated ring + tight colored glow; golden-angle taps with per-pixel/per-frame phase jitter (sparse kernel integrates to a smooth halo instead of discrete ghost images around point sources) | faceplate internal reflection |
+| Halation/diffusion | Wide desaturated ring + tight colored glow; golden-angle taps distributed by a smooth, time-invariant spatial field (sparse kernel integrates without inventing temporal glass shimmer) | faceplate internal reflection |
 | White point | D65 identity (sRGB *is* codified P22) ↔ D93 Japanese consumer cold white | Trinitrons shipped cold |
-| Glass | Transmission knob (0.27 dark / 0.42 std mono / ~0.65 color); contrast improves quadratically | emitted crosses once, ambient twice |
-| Vector / XY | Random-scan class: beam mask from content (Sobel edge = outline, luma threshold = stroke) replaces the raster; pass-2 Gaussian core + wide golden-angle halo + endpoint/corner dwell dots; stroke-density feeds the APL slot → refresh-droop flicker; scanlines/interlace/sync/hum/retrace disabled, warp/glass/burn-in/collapse-to-dot kept; colour vector keeps shadow mask + deconvergence on the strokes | P4 white (Asteroids/Vectrex — *not* green), P31 scope, P22 shadow-mask colour (Tempest/Star Wars); woscope Gaussian beam profile; MAME vector bloom ≫ raster; DVG 16 intensity levels + dwell dots; slew-limited corners |
+| Glass | Fixed faceplate transmission from frame zero (0.27 dark / 0.42 std mono / ~0.65 color); power/degauss animate only the beam behind it; contrast improves quadratically | emitted crosses once, ambient twice; cold/off frames still traverse faceplate, bezel, and ambient optics |
+| Vector / XY | Random-scan class: beam mask from content (Sobel edge = outline, luma threshold = stroke) replaces the raster; pass-2 Gaussian core + wide halo summed along spokes (scattered taps marble it), its steps shifted by a fixed ordered pattern; HALO DETAIL sets spokes and steps + endpoint/corner dwell dots; stroke-density feeds the APL slot → refresh-droop flicker; scanlines/interlace/sync/hum/retrace disabled, warp/glass/burn-in kept; colour vector keeps shadow mask + deconvergence on the strokes | P4 white (Asteroids/Vectrex — *not* green), P31 scope, P22 shadow-mask colour (Tempest/Star Wars); woscope Gaussian beam profile; MAME vector bloom ≫ raster; DVG 16 intensity levels + dwell dots; slew-limited corners |
 | DVST storage | Bistable P1-green willemite (Zn₂SiO₄:Mn, ~525 nm) storage mesh; written strokes latch forever at a fixed stored level, no decay; erase = full-screen green flash + collapse + lockout. **Progressive write**: the beam is a random-access vector store drawing point-to-point over time, so the page is laid down top-to-bottom (with a slight L→R tilt) behind an advancing front; `T_draw = (0.18 s + 2.30 s·page_fullness)/write_rate` (fullness = measured ink fraction / 0.09 full-page reference, clamped), i.e. a full page draws slower than a sparse one; freshly written strokes flash bright-white-green at the front and settle to stored (τ 180 ms) — the visible writing spot. Once the initial page finishes, latch is immediate (typing draws where you type). | Stored writing speed **1500–4000 vector-in/s** (Tek rating — *cm/ms*, not the cm/µs of variable-persistence scope tubes); dense full page **~1.8–5 s** ("several seconds for complex pictures"); erase pulse ~0.5 s real / lockout ~1 s (sim 0.75 s in-range). See research/dvst-writing-dossier.md |
 
 ## Honest approximations (the not-real list)
@@ -108,9 +140,15 @@ US5920339, degauss US6037716, AFC US3322894).
 - **Burn-in timescale** is compressed by `burnin_rate` (real damage
   takes thousands of hours); the dose→efficiency law is the real shape.
   Dose resets with the history texture (window resize / new window).
-- **P7 yellow persistence** is perceptually compressed (τ 8 s vs real
-  minutes) to stay useful on a terminal; scales with `persistence`.
+- **P7 yellow persistence** follows the published figures: 10% after about
+  1 s, 1% after about 4 s. A faint real tail lasts longer. Scales with
+  `persistence`.
 - **Warmup times** default to 0.15× real (knob goes to 1.0 = real).
+- **Power sequences** infer the age of a set from its faceplate radius and the
+  quality of its EHT regulation from `hv_breathing`. Storage tubes have PAGE
+  pressed for them after warm-up. The plasma switch-on delay, the fade of a
+  storage tube and the cathode cooling time are estimates. Sources and the full
+  list are in research/power-sequences-dossier.md.
 - **The tube is opaque** (alpha 1.0): `background-opacity` translucency
   is surrendered while the simulation is active — a CRT is not
   see-through. Disable custom shaders to get translucency back.
@@ -122,8 +160,24 @@ US5920339, degauss US6037716, AFC US3322894).
   ABL follow the measured per-era numbers.
 - **Temporal interlace and rolling scan** are validated on software GL
   (band geometry, comb structure, and duty-cycle photometry confirmed
-  in screenshots); real >=120Hz hardware validation is still pending
-  (protocol in ROADMAP.md).
+  in screenshots); real >=120Hz hardware validation is still pending.
+  Whoever has such a panel can do it; what to look at:
+
+  1. `crtctl set rolling_scan auto` (or `force`), in a terminal that runs the
+     shader at the full rate of the panel.
+  2. `crtctl set debug_state on`: the estimated refresh rate (`estHz`, in the
+     state texture's row 0) must follow the panel. Then `off` again.
+  3. Scroll fast (`yes`, or testufo.com beside it): visibly less motion blur
+     than with `rolling_scan off`.
+  4. Film the screen at 240 frames a second: a band sweeps from top to bottom
+     60 times a second, 60/panelHz of the screen high.
+  5. Brightness: at `rolling_gain` 0 about 60/panelHz of normal; at 1 about
+     min(3, panelHz/60) times that.
+  6. Watch for judder (frames that the compositor drops make the band stutter)
+     and note whether `estHz` holds still.
+
+  A report needs the panel's rate, the graphics card, the compositor and what
+  each step showed.
 - **Vector class — outline vs stroke**: a rasterised terminal frame carries
   no centre-line stroke information, and there is no honest way to recover
   true glyph skeletons in one pass with one feedback texture (thinning, JFA
@@ -180,6 +234,7 @@ US5920339, degauss US6037716, AFC US3322894).
 crt/
 ├── DESIGN.md            this document
 ├── params.json          single source of truth for all parameters
+├── research/            dossiers behind the models
 ├── templates/           physics (do not edit generated shaders)
 │   ├── phosphor-state.glsl.tmpl
 │   └── crt-display.glsl.tmpl
@@ -189,16 +244,25 @@ crt/
 ├── tests/
 │   ├── test_presets.py        preset ↔ params.json validation
 │   ├── test_crtctl.py         control tool unit tests
+│   ├── test_rest.py           when a tube may rest, held against the shaders
+│   ├── test_power_sequences.py  renders switch-on and switch-off in headless Chrome
 │   ├── test_monoscope.py      panel: headless (views as total frames, update logic)
 │   ├── test_monoscope_pty.py  panel: real-pty proofs (hygiene, reload, bank)
 │   ├── test_shader_compile.sh glslang+spirv-cross matrix (52 variants)
 │   ├── feedback_proof.glsl    fork feedback proof shader
 │   ├── test_feedback_runtime.sh   headless proof: iChannel1 persists
 │   └── test_stack_runtime.sh      headless proof: full stack + tube-era
-│                                  power-on choreography (burst-sampled)
+│                                  warm-up (burst-sampled)
 └── state.json           current knob state (generated; gitignored)
 ```
 
 ## Requirements & deployment
 
-The phosphor-state pass samples its own prior frame through `iChannel1`. A host must provide a floating-point feedback texture to support persistence, burn-in, and the shader-side state machine. The supplied exporters target WebGL2, RetroArch Slang, ReShade, and Metal; actual support depends on host capabilities. `tools/crtctl` currently includes integration-specific reload controls and is optional for other hosts.
+- **Fork required**: the state pass samples `iChannel1`; stock Ghostty
+  1.3.1 has no feedback texture and will fail to compile it. The fork,
+  `ghostcrtty` (branch `phosphor-feedback`, based on
+  v1.3.1), builds with `./build-arch.sh`, installs as
+  `~/.local/bin/ghostty-phosphor`.
+- Run the fork side-by-side with stock via its own GTK class (see
+  `config-crt`), or adopt it as the daily terminal. `crtctl targets`
+  lists reachable instances; `crtctl --dest ...` selects one.

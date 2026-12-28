@@ -28,7 +28,12 @@
     "mask_triads": 360,
     "glass_tint": 0.5,
     "bezel": 0.6,
-    "warmup_time_scale": 0.2
+    "warmup_time_scale": 0.2,
+    "power_light": 8.5,
+    "power_rise": 7.0,
+    "power_off": "dump",
+    "auto_degauss": "on",
+    "tube_age": 0.55
   },
   "terminal": {
     "font-size": 26

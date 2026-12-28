@@ -32,6 +32,11 @@
     "emi_wobble": 0.0,
     "hv_breathing": 0.1,
     "flicker": 0.004,
-    "bezel": 0.3
+    "bezel": 0.3,
+    "power_light": 4.0,
+    "power_rise": 1.0,
+    "power_off": "blank",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

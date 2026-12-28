@@ -25,9 +25,14 @@
     "halation": 0.054,
     "burnin_vintage": 0.0,
     "burnin_rate": 0.15,
-    "mask_triads": 600,
+    "mask_triads": 910,
     "damper_wires": "two",
     "glass_tint": 0.55,
-    "bezel": 0.25
+    "bezel": 0.25,
+    "power_light": 4.0,
+    "power_rise": 1.0,
+    "power_off": "blank",
+    "auto_degauss": "on",
+    "tube_age": 0.0
   }
 }

@@ -110,7 +110,7 @@ python3 -m unittest tests.test_monoscope_pty   # real ptys: draws, hygiene (2026
 ## Design lineage
 
 The layout and interaction doctrine follow the MONOSCOPE proposal
-(`monoscope/docs/CRTCTL-UX-PROPOSAL.md`, 2026-07-28) and its Appendix A
+(not published, 2026-07-28) and its Appendix A
 (nominal vs hard ranges). The visual language is the BBS ANSI scene — the
 Roy/SAC corpus and 16colo.rs: block-shading ramps, glow rails, TheDraw
 lettering, dgry `░` noise fields, hotkey rails — carried by colour motion on

@@ -63,7 +63,7 @@ KEYMAP = [
         ("crtctl get|set|list|apply", "unchanged — the panel is crtctl's interactive form"),
         ("crtctl preset NAME · presets", "apply / list tubes; preset --save NAME --description D"),
         ("crtctl save|load|profiles", "full-state snapshots"),
-        ("crtctl power|degauss|erase|swap-style", "buttons"),
+        ("crtctl power|degauss|erase|swap-style|conditioner", "buttons"),
         ("crtctl terminal [key [value]]", "font-size / font-family overrides"),
         ("crtctl targets · status", "instances · paths & state"),
         ("crtctl panel [--motion M] [--flat-field]", "this panel"),
