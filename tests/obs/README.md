@@ -33,7 +33,7 @@ architecture is viable in OBS.
 
 ## 2. The feedback texture is 8-bit, not fp16
 
-`core/metal/ABI.md` specifies the phosphor state as **RGBA16Float**, because
+`../../metal/ABI.md` specifies the phosphor state as **RGBA16Float**, because
 the long phosphors (P7 radar, the Tektronix storage tubes) depend on many
 frames of smooth exponential decay.
 
@@ -73,7 +73,7 @@ This is a plugin limitation, **not** an OBS one and **not** ours:
   `gs_get_format_from_space()` with `GS_CS_SRGB_16F` among the preferred
   spaces. Only the input/output/feedback texrenders skip that and take the
   hardcoded `GS_RGBA`.
-- Every one of this engine's own hosts is fp16 already: monoscope's OpenGL
+- Every one of this engine's own hosts is fp16 already: ghostcrtty's OpenGL
   renderer (`.internal_format = .rgba16f`), its Metal renderer
   (`.pixel_format = .rgba16float`), the Metal ABI (`RGBA16Float`), and the
   WebGL2 engine (`gl.RGBA16F` + `gl.HALF_FLOAT`, which *refuses to run*

@@ -745,6 +745,7 @@ class TestPowerDegauss(CrtctlTestCase):
 # D-Bus command construction (never executed for real)
 # ----------------------------------------------------------------------------
 
+@unittest.skipIf(sys.platform == "darwin", "D-Bus is how it is done on Linux; TestDarwinReload has the way of macOS")
 class TestDBus(CrtctlTestCase):
     RELOAD_ARGV = [
         "gdbus", "call", "--session",
@@ -806,6 +807,8 @@ class TestDBus(CrtctlTestCase):
         ctl = self.ctl(runner=runner)
         self.assertIsNone(ctl.targets())
 
+
+class TestDestFlag(CrtctlTestCase):
     def test_dest_flag_survives_either_position(self):
         # regression: subparser defaults must not clobber a pre-verb --dest
         parser = crtctl.build_parser()

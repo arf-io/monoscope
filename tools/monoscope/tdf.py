@@ -5,7 +5,7 @@ TheDraw fonts are *the* BBS-era title lettering (every "WELCOME", "SYSOP",
 CP437+CGA ANSI; we load the same files natively so titles can be set in any
 string at runtime and colored live from the panel's palette family.
 
-Format (verified against tdfiglet.c, ~/Augments/tdfiglet):
+Format (verified against tdfiglet.c):
     0..19   magic  "\\x13TheDraw FONTS file\\x1a"
     24      name length, 25.. name
     41      font type: 0 outline, 1 block, 2 color

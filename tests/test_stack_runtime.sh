@@ -3,12 +3,11 @@
 # + crt-display) running in the phosphor-feedback Ghostty fork, headless.
 #
 # Uses the bw-tv-p4 preset (era=tube60s, warmup_time_scale=0.2) because its
-# power-on choreography is time-observable: heater dead ~1.6s, undeflected
-# dot, bright horizontal line ~2.1-2.8s, raster unfold, then full picture.
-# Screenshots at staged times assert the sequence actually happens:
+# warm-up is time-observable: heaters dark for about 2.8 s, then a dim, narrow
+# picture that fills out. Screenshots at staged times assert it happens:
 #   t=1.0s  -> essentially black (heater warming)
-#   t=2.4s  -> a bright horizontal LINE: one row band far brighter than
-#              the frame average (vertical deflection not yet awake)
+#   burst   -> no frame is a single bright line or dot: a flyback EHT supply
+#              cannot light the tube before the scan runs
 #   t=12s   -> full raster: brighter overall than t=1, no single-line
 #              domination, text contrast present
 # Also asserts both shaders loaded and no shader compile errors logged.
@@ -78,9 +77,8 @@ APP_PID=$!
 
 snap() { DISPLAY="$DPY" import -window root "$WORK/$1.png" 2>/dev/null; }
 sleep 1.0; snap t1
-# Burst-sample through the dot/line/unfold window (the line phase is only
-# ~0.7s wide and GTK startup time shifts it): any frame showing a dominant
-# bright row proves the vertical-deflection-asleep phase happened.
+# Burst-sample through first light and the fill-out (GTK startup time shifts
+# them): the picture must arrive as a raster, never as one dominant bright row.
 best_ratio=0
 for i in $(seq 1 14); do
     sleep 0.45
@@ -109,7 +107,7 @@ import sys
 m1, ratio, m3, rm3, loads, errs = [float(x) for x in sys.argv[1:7]]
 checks = {
     "heater phase dark (t1 mean < 8)": m1 < 8,
-    "line phase seen in burst (some frame had row > 4x mean)": ratio > 4,
+    "picture arrives as a raster (no row > 4x mean in burst)": ratio < 4,
     "full raster brighter than heater phase": m3 > m1 + 3,
     "full raster: no single-line domination (rowmax < 4x mean)": rm3 < 4 * max(m3, 0.5),
     "both shaders loaded": loads >= 2,

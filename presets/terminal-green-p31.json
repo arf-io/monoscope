@@ -24,6 +24,11 @@
     "halation": 0.05,
     "diffusion": 0.07,
     "flicker": 0.003,
-    "bezel": 0.3
+    "bezel": 0.3,
+    "power_light": 3.0,
+    "power_rise": 2.5,
+    "power_off": "blank",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   }
 }

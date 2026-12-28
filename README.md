@@ -44,6 +44,10 @@ python3 tools/transpile_metal.py --out /tmp/monoscope-metal --validate
 
 Use `--preset NAME` to select presets where supported. The complete persistence model requires a two-pass renderer with floating-point feedback textures. Host capabilities and GPU performance vary. The Metal exporter and source are provided as an integration starting point; they were compiled through the exporter matrix but have not been validated in a native Metal host.
 
+## Power use on a laptop
+
+`crtctl conditioner battery` takes noise, hum, flicker and interlace out while the computer runs on its battery and brings them back on mains; `always` does so in both cases, and `off`, the default, changes nothing. Your own settings keep their values. What the computer runs on is looked up on macOS and Linux; `crtctl supply mains` or `battery` says it by hand, and `crtctl supply auto` goes back. Keep `crtctl supply --watch` running to have the picture follow the plug.
+
 ## Project layout
 
 - `templates/`: canonical two-pass GLSL source.
@@ -60,7 +64,7 @@ Use `--preset NAME` to select presets where supported. The complete persistence 
 Portable Python checks verified on macOS:
 
 ```sh
-python3 -m unittest tests.test_presets tests.test_monoscope
+python3 -m unittest tests.test_presets tests.test_monoscope tests.test_rest tests.test_packs tests.test_webgl_page
 ```
 
 `test_crtctl.py` and `test_monoscope_pty.py` include Linux D-Bus integration assertions and need Linux, `gdbus`, and a session bus. The graphics runtime scripts also need their documented graphics tools and a compatible display environment. Shader exporters for Slang (62 presets), ReShade (62 presets), Metal (124 passes), and the WebGL2 documentation demo were run successfully during release preparation.

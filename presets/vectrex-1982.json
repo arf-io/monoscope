@@ -38,7 +38,12 @@
     "noise": 0.006,
     "misconvergence": 0.0,
     "burnin_rate": 0.25,
-    "burnin_vintage": 0.12
+    "burnin_vintage": 0.12,
+    "power_light": 7.5,
+    "power_rise": 5.5,
+    "power_off": "auto",
+    "auto_degauss": "off",
+    "tube_age": 0.3
   },
   "terminal": {
     "font-size": 20

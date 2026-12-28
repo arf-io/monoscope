@@ -27,6 +27,11 @@
     "burnin_rate": 0.18,
     "glass_tint": 0.55,
     "bezel": 0.35,
-    "scan_min_width": 0.28
+    "scan_min_width": 0.28,
+    "power_light": 7.5,
+    "power_rise": 5.5,
+    "power_off": "auto",
+    "auto_degauss": "off",
+    "tube_age": 0.0
   }
 }

@@ -25,6 +25,14 @@
 #   crtctl power [on|off|toggle]    tube power (bumps power_nonce), regen, reload
 #   crtctl degauss                  fire the degauss coil (bumps degauss_nonce)
 #   crtctl erase                    fire the DVST page erase (bumps erase_nonce)
+#   crtctl conditioner [MODE]       line conditioner: off, battery or always.
+#                                   Keeps noise, flicker, hum, EMI and
+#                                   interlace out; the knobs keep their values
+#   crtctl supply [auto|mains|battery]  what the set runs on. auto (default)
+#                                   looks at the computer; the other two are
+#                                   for an app or a person that knows better
+#   crtctl supply --watch [SECONDS] look again and again, and reload the
+#                                   shaders when the plug changes the picture
 #   crtctl targets                  list reachable ghostty instances
 #   crtctl status                   paths, active preset, dest reachability, last gen
 #
@@ -52,9 +60,12 @@
 #                                optional "meta":{year,type,manufacturer,
 #                                price_usd,resolution} — drives the TUI preset
 #                                picker's details pane and sort modes)
+#   crt/supply                   auto, mains or battery, as it was last said
 #   crt/profiles/*.json          full-state profiles: {"name","saved","params",
 #                                "active_preset","terminal"}
-#   crt-overrides.conf           terminal overrides (one 'key = value' per line),
+#   crt-overrides.conf           terminal overrides (one 'key = value' per line)
+#                                and, for a terminal that can rest, how long the
+#                                glow of this tube lasts,
 #                                passed to the fork via --config-file at launch
 #   shaders/                     generated GLSL output (one file per template)
 #
@@ -74,6 +85,7 @@ import math
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -120,6 +132,10 @@ GLSL_FLOAT_MAX = 3.4028234663852886e38
 # [min, max] band (see normalize_value: nominal is a band, not a wall).
 OUTSIDE_NOMINAL_UTF = " ⚠ outside nominal"
 OUTSIDE_NOMINAL_ASCII = " ! outside nominal"
+
+# Does the terminal know the option custom-shader-idle-after? One that does
+# not would report it as an error in its configuration at every reload.
+TERMINAL_CAN_REST = False
 
 # Patchable in tests to simulate atomic-rename failure.
 _REPLACE = os.replace
@@ -491,6 +507,240 @@ def outside_nominal_mark(stream=None):
 
 
 # --------------------------------------------------------------------------
+# a tube at rest
+# --------------------------------------------------------------------------
+# Nothing on the glass changes any more once the glow of the last change has
+# gone, unless a knob makes the picture move by itself. A terminal that knows
+# both can stop drawing every refresh: that is most of what a tube costs a
+# laptop. The numbers below are the ones in templates/phosphor-state.glsl.tmpl;
+# tests/test_rest.py reads them there again and fails when the two part.
+
+# phosphor -> per layer (tau_hi, knee, tau_lo) in seconds. The green layer of
+# P22 has its tail scaled by TAIL TINT, see _layers().
+PHOSPHOR_LAYERS = {
+    "p22": ((0.0010, 0.10, 0.003), (0.0004, 0.10, 0.045), (0.0003, 0.08, 0.012)),
+    "p1": ((0.0087, 0.10, 0.060),),
+    "p31": ((0.0003, 0.10, 0.025),),
+    "p39": ((0.040, 0.25, 0.17),),
+    "p3": ((0.0056, 0.10, 0.040),),
+    "p134": ((0.006, 0.18, 0.350),),
+    "p4": ((0.00014, 0.10, 0.025),),
+    "paperwhite": ((0.0004, 0.08, 0.020),),
+    "p7": ((0.00025, 0.10, 0.008), (0.15, 0.10, 1.2)),
+    "p11": ((0.00015, 0.10, 0.005),),
+    "pdp": ((0.0039, 0.10, 0.014), (0.0052, 0.10, 0.021), (0.0004, 0.10, 0.0056)),
+}
+PHOSPHOR_LAYERS["p22_d93"] = PHOSPHOR_LAYERS["p22"]
+PHOSPHOR_LAYERS["p22_1954"] = ((0.01216, 0.10, 0.01216), (0.01086, 0.10, 0.01086), (0.00001, 0.10, 0.00001))
+
+# Excitation of the hardest driven phosphor (cursor strike on full white), and
+# the excitation that is less than half an 8-bit step on the glass.
+GLOW_FULL = 3.0
+GLOW_GONE = 5e-5
+
+# Seconds to first light and to a full picture, at the slowest a tube of the
+# kind can be (oldest, most worn), at WARMUP RATE 1.0.
+WARMUP_JITTER = 1.08
+WARMUP_SLOWEST = {
+    "pdp": (7.0, 0.12), "dvst": (16.0, 10.0), "vector": (12.0, 11.0),
+    "tube60s": (24.0, 18.0), "ss80s": (12.0, 11.0), "modern90s": (8.2, 2.6),
+}
+STRIKE_FLASH_T = 0.25       # STRIKE FLASH ends this long after the cursor moved
+SENSE_T = 0.8               # ABL and HV REG follow a new page (120 ms, to 0.1 %)
+DEGAUSS_T = 2.5             # the coil, fired by hand
+SCROLL_GLIDE_T = 4.0 / 6.0  # SMOOTH SCROLL: at most four rows, six a second
+POST_TEST_T = {"off": 0.0, "quick": 3.0, "full": 11.0}
+POWER_OFF_T = 13.0          # last ember of the cathodes, at AFTERGLOW 1.0
+V_HOLD_HOLDIN = 0.15
+H_HOLD_HOLDIN = 45.0
+DVST_ERASE_T = 0.95         # seeing the page is gone, flash, collapse, lock-out
+DVST_DRAW_T = 2.48          # a full page at WRITE SPEED 1.0
+DVST_FLASH_T = 1.0          # the written stroke settles to the stored level
+
+
+def _tube_kind(v):
+    """raster | vector | dvst | pdp: which branch of the shaders runs."""
+    if v.get("phosphor") in ("dvst", "pdp"):
+        return v["phosphor"]
+    return "vector" if v.get("vector_mode", "off") != "off" else "raster"
+
+
+def moving_params(values):
+    """The knobs that keep the picture moving when nothing is typed, as they
+    are set now. Empty for a tube that can rest, and for one switched off:
+    everything here modulates light, and there is none."""
+    v = values
+    if not v.get("power_on", True):
+        return []
+    kind = _tube_kind(v)
+    raster, vector = kind == "raster", kind == "vector"
+
+    def lit(key):
+        return v.get(key, 0) > 0
+
+    rules = (
+        ("noise", (raster or vector) and lit("noise")),
+        ("flicker", (raster or kind == "pdp") and v.get("flicker", 0) != 0),
+        ("hum_amp", raster and lit("hum_amp")),
+        ("emi_wobble", (raster or vector) and lit("emi_wobble")),
+        ("interlace", raster and bool(v.get("interlace"))),
+        ("rolling_scan", raster and v.get("rolling_scan", "off") != "off"),
+        ("v_hold", raster and abs(v.get("v_hold", 0)) > V_HOLD_HOLDIN),
+        ("h_hold", raster and abs(v.get("h_hold", 0)) > H_HOLD_HOLDIN),
+        ("radar_sweep", raster and lit("radar_sweep")),
+        ("vector_flicker", vector and v.get("vector_flicker", 0) != 0),
+        ("vector_grain", vector and lit("vector_grain")),
+        ("pdp_dither", kind == "pdp" and lit("pdp_dither")),
+    )
+    return [key for key, moves in rules if moves]
+
+
+def _layers(v):
+    layers = PHOSPHOR_LAYERS.get(v.get("phosphor", "p22"), PHOSPHOR_LAYERS["p22"])
+    if v.get("phosphor", "p22") in ("p22", "p22_d93"):
+        red, (hi, knee, lo), blue = layers
+        layers = (red, (hi, knee, lo * (0.5 + v.get("trail_tint", 0.6))), blue)
+    return layers
+
+
+def glow_seconds(values):
+    """How long the glass goes on changing after the terminal has stopped."""
+    v = values
+    if v.get("phosphor") == "dvst":
+        # What is written stays. The writing flash settles, and a new page is
+        # first noticed, flashed away and drawn again.
+        t = DVST_FLASH_T
+        if v.get("dvst_auto_erase", True):
+            t += DVST_ERASE_T + DVST_DRAW_T / max(v.get("dvst_write_rate", 1.0), 0.01)
+        return t
+    persist = max(v.get("persistence", 1.0), 0.0)
+    t = max((hi * math.log(GLOW_FULL / knee) + lo * math.log(knee / GLOW_GONE)) * persist
+            for hi, knee, lo in _layers(v))
+    if v.get("smooth_scroll"):
+        t += SCROLL_GLIDE_T
+    if v.get("cursor_overdrive", 0) > 0:
+        t = max(t, STRIKE_FLASH_T)
+    return t
+
+
+def page_seconds(values):
+    """How long the glass goes on changing after the page has changed. The beam
+    limiter and the high voltage follow the brightness of the whole page, which
+    a blinking cursor does not move."""
+    v = values
+    glow = glow_seconds(v)
+    if v.get("abl", 0) or v.get("hv_breathing", 0):
+        return max(glow, SENSE_T)
+    return glow
+
+
+def sequence_seconds(values):
+    """How long the glass changes after the shaders were loaded: the set comes
+    on, goes off, or the coil or the page erase fires. Then the glow."""
+    v = values
+    kind = _tube_kind(v)
+    glow = page_seconds(v)
+    if not v.get("power_on", True):
+        if kind in ("dvst", "pdp"):
+            return glow
+        return POWER_OFF_T * max(v.get("power_glow", 1.0), 0.0) + glow
+
+    scale = max(v.get("warmup_time_scale", 1.0), 0.0)
+    if kind == "raster":
+        kind = v.get("era")
+    light, rise = WARMUP_SLOWEST.get(kind, WARMUP_SLOWEST["tube60s"])
+    light = (v.get("power_light", 0) or light) * WARMUP_JITTER
+    rise = v.get("power_rise", 0) or rise
+    t = (light + rise) * scale
+    if kind == "dvst":
+        # The face stays flooded a while, then the first page is erased.
+        t += 4.0 * scale + DVST_ERASE_T + DVST_DRAW_T / max(v.get("dvst_write_rate", 1.0), 0.01)
+    t += POST_TEST_T.get(v.get("post_test", "off"), max(POST_TEST_T.values()))
+    return max(t, DEGAUSS_T) + glow
+
+
+# LINE CONDITIONER: a box between the wall and the set that keeps hum, noise and
+# flicker out of it. What stays on is the tube itself: its glow, its glass, its
+# geometry. A picture that slips or a radar that sweeps is set on purpose and is
+# not the mains' fault, so it is left alone.
+CONDITIONER_MODES = ("off", "battery", "always")
+SUPPLIES = ("mains", "battery")
+SUPPLY_WATCH_S = 30.0       # crtctl supply --watch: seconds between two looks
+POWER_SUPPLY_DIR = "/sys/class/power_supply"
+
+
+def detect_supply(run=None, root=None):
+    """What the computer runs on: "battery" when it says so, else "mains". So
+    a computer without a battery, or one that cannot be asked, is on mains."""
+    if _PLATFORM == "darwin":
+        try:
+            rc, out, _err = (run or default_runner)(["pmset", "-g", "batt"])
+        except (OSError, subprocess.TimeoutExpired):
+            return "mains"
+        # Now drawing from 'AC Power' / 'Battery Power' / 'UPS Power'
+        return "battery" if rc == 0 and re.search(
+            r"drawing from '(Battery|UPS) Power'", out) else "mains"
+    root = root or POWER_SUPPLY_DIR
+
+    def read(name, what):
+        try:
+            with open(os.path.join(root, name, what), encoding="utf-8") as f:
+                return f.read().strip()
+        except (OSError, UnicodeDecodeError):
+            return ""
+
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return "mains"
+    # The battery of a mouse says scope Device: it does not feed the computer.
+    names = [n for n in names if read(n, "scope") != "Device"]
+    if any(read(n, "type") != "Battery" and read(n, "online") == "1" for n in names):
+        return "mains"
+    return "battery" if any(read(n, "type") == "Battery" and read(n, "status") == "Discharging"
+                            for n in names) else "mains"
+CONDITIONED = {
+    "noise": 0.0, "flicker": 0.0, "hum_amp": 0.0, "emi_wobble": 0.0,
+    "vector_flicker": 0.0, "vector_grain": 0.0, "pdp_dither": 0.0,
+    "interlace": False, "rolling_scan": "off",
+}
+
+
+def conditioned(values):
+    """The values with everything taken out that a line conditioner stops.
+    Only what moves on this tube: the others are the same without it."""
+    return dict(values, **{k: CONDITIONED[k] for k in moving_params(values)
+                           if k in CONDITIONED})
+
+
+def format_ms(seconds):
+    """A Ghostty duration, rounded up to 50 ms."""
+    return "%dms" % (int(math.ceil(seconds * 20.0 - 1e-9)) * 50)
+
+
+def rest_times(values):
+    """(after the page changed, after only the cursor did, after a load) in
+    seconds: for how long every refresh has to be drawn before the tube may
+    rest. None when it never may."""
+    if moving_params(values):
+        return None
+    return page_seconds(values), glow_seconds(values), sequence_seconds(values)
+
+
+REST_KEYS = ("custom-shader-idle-after", "custom-shader-idle-after-cursor",
+             "custom-shader-idle-after-load")
+
+
+def rest_text(values):
+    """The lines of crt-overrides.conf that tell the terminal when this tube
+    may rest. An empty value means never, and is written too: it takes back
+    what the tube before it had set."""
+    times = rest_times(values)
+    texts = [""] * len(REST_KEYS) if times is None else map(format_ms, times)
+    return "".join(("%s = %s" % pair).rstrip() + "\n" for pair in zip(REST_KEYS, texts))
+
+
+# --------------------------------------------------------------------------
 # terminal overrides (font-size for low-res presets, etc.)
 # --------------------------------------------------------------------------
 
@@ -856,6 +1106,7 @@ class CrtCtl:
         self.templates_dir = os.path.join(self.crt_dir, "templates")
         self.presets_dir = os.path.join(self.crt_dir, "presets")
         self.profiles_dir = os.path.join(self.crt_dir, "profiles")
+        self.supply_path = os.path.join(self.crt_dir, "supply")
         self.shaders_dir = os.path.join(self.base, "shaders")
         self.overrides_path = os.path.join(self.base, OVERRIDES_NAME)
         self.runner = runner or default_runner
@@ -903,6 +1154,8 @@ class CrtCtl:
         self.active_preset = None
         self.last_generated = None
         self.swap_style = "carry"
+        self.conditioner = "off"
+        self._supply = None
         if not os.path.isfile(self.state_path):
             return
         try:
@@ -927,6 +1180,8 @@ class CrtCtl:
         self.last_generated = st.get("last_generated")
         style = st.get("swap_style", "carry")
         self.swap_style = style if style in SWAP_STYLES else "carry"
+        mode = st.get("conditioner", "off")
+        self.conditioner = mode if mode in CONDITIONER_MODES else "off"
 
     def save_state(self):
         overrides = {k: v for k, v in self.values.items() if v != self.defaults[k]}
@@ -937,6 +1192,8 @@ class CrtCtl:
             "last_generated": self.last_generated,
             "swap_style": getattr(self, "swap_style", "carry"),
         }
+        if self.conditioner != "off":
+            doc["conditioner"] = self.conditioner
         if self.terminal:
             doc["terminal"] = dict(self.terminal)
         os.makedirs(self.crt_dir, exist_ok=True)
@@ -1018,16 +1275,90 @@ class CrtCtl:
         overrides). The launcher passes this file as --config-file, so a
         Ghostty reload picks the values up."""
         os.makedirs(self.base, exist_ok=True)
-        atomic_write(self.overrides_path, overrides_text(self.terminal))
+        text = overrides_text(self.terminal)
+        if TERMINAL_CAN_REST:
+            text += rest_text(self.glass_values())
+        atomic_write(self.overrides_path, text)
         return self.overrides_path
+
+    def rest_summary(self):
+        """One line: when this tube rests, or what keeps it moving."""
+        def describe(values):
+            movers = [k for k in moving_params(values) if k in self.params]
+            if movers:
+                return "never: %s keep%s the picture moving" % (
+                    ", ".join(self.params[k].get("label") or k for k in movers),
+                    "s" if len(movers) == 1 else "")
+            return "from %s after a new page, %s after a blink, %s after a switch" % tuple(
+                map(format_ms, rest_times(values)))
+
+        now = describe(self.glass_values())
+        if self.conditioner == "battery" and self.supply == "mains":
+            other = describe(conditioned(self.values))
+            if other != now:
+                now += " (on battery: %s)" % other
+        return now
+
+    # -- line conditioner ----------------------------------------------------
+
+    def conditioner_active(self):
+        return self.conditioner == "always" or (
+            self.conditioner == "battery" and self.supply == "battery")
+
+    def glass_values(self):
+        """The values the shaders are made with. The knobs keep what the
+        operator set: the conditioner stands between them and the tube."""
+        return conditioned(self.values) if self.conditioner_active() else self.values
+
+    def set_conditioner(self, mode):
+        """Returns True if the picture has to be made again."""
+        if mode not in CONDITIONER_MODES:
+            raise ParamError("conditioner: expected one of %s, got %r"
+                             % ("|".join(CONDITIONER_MODES), mode))
+        before = self.glass_values()
+        self.conditioner = mode
+        return self.glass_values() != before
+
+    @property
+    def supply(self):
+        """mains or battery. Looked up at the first question and kept until
+        the next generation: most tubes never ask."""
+        if self._supply is None:
+            said = self.read_supply()
+            self._supply = detect_supply() if said == "auto" else said
+        return self._supply
+
+    def read_supply(self):
+        """What was last said of the supply; auto when nothing was. It has a
+        file of its own: an open panel writes state.json from what it read
+        long ago."""
+        try:
+            with open(self.supply_path, encoding="utf-8") as f:
+                supply = f.read().strip()
+        except (OSError, UnicodeDecodeError):
+            return "auto"
+        return supply if supply in SUPPLIES else "auto"
+
+    def set_supply(self, supply):
+        """Take down what the set runs on now, or that it is to be looked up.
+        Returns True if the picture has to be made again."""
+        if supply not in ("auto",) + SUPPLIES:
+            raise ParamError("supply: expected one of auto|%s, got %r"
+                             % ("|".join(SUPPLIES), supply))
+        before = self.glass_values()
+        self._supply = None if supply == "auto" else supply
+        os.makedirs(self.crt_dir, exist_ok=True)
+        atomic_write(self.supply_path, supply + "\n")
+        return self.glass_values() != before
 
     # -- generation --------------------------------------------------------
 
     def define_block(self):
         lines = [GUARD_DEFINE]
+        values = self.glass_values()
         for key, spec in self.params.items():
             lines.append("#define %s %s" % (spec["define"],
-                                            define_value(spec, self.values[key])))
+                                            define_value(spec, values[key])))
         return lines
 
     def template_files(self):
@@ -1039,10 +1370,30 @@ class CrtCtl:
             if n.endswith(TEMPLATE_SUFFIX)
         )
 
+    def supply_changed_the_picture(self):
+        """Look at the supply again: do the shaders on disk differ from what
+        should be there in a noticeable knob of the conditioner?"""
+        self._supply = None
+        if self.conditioner != "battery":
+            return False
+        want = set(self.define_block())
+        lines = ["#define %s " % self.params[k]["define"] for k in CONDITIONED if k in self.params]
+        for tpl in self.template_files():
+            out = os.path.join(self.shaders_dir, os.path.basename(tpl)[: -len(TEMPLATE_SUFFIX)] + ".glsl")
+            try:
+                with open(out, encoding="utf-8") as f:
+                    have = {ln.rstrip("\n") for ln in f if ln.startswith(tuple(lines))}
+            except (OSError, UnicodeDecodeError):
+                continue        # nothing is shown yet, so there is nothing to change
+            if have - want:
+                return True
+        return False
+
     def generate(self):
         """Render every template into shaders/. Returns list of output paths.
         Also rewrites crt-overrides.conf so terminal overrides always ride
         along with a generate + reload cycle."""
+        self._supply = None
         block = self.define_block()
         self.write_overrides()
         templates = self.template_files()
@@ -1540,6 +1891,68 @@ def cmd_erase(ctl, dest):
     return _apply_pipeline(ctl, dest, verbose=False)
 
 
+def cmd_conditioner(ctl, args, dest):
+    if args.mode is None:
+        print("conditioner = %s" % ctl.conditioner)
+        return 0
+    changed = ctl.set_conditioner(args.mode)
+    print("conditioner = %s" % ctl.conditioner)
+    if not changed:
+        ctl.save_state()
+        return 0
+    return _apply_pipeline(ctl, dest, verbose=False)
+
+
+def supply_text(ctl):
+    return ctl.supply + (" (auto)" if ctl.read_supply() == "auto" else "")
+
+
+def is_running(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass                    # it is there and belongs to somebody else
+    return True
+
+
+def watch_supply(dest, seconds, pid=None, sleep=time.sleep, make=CrtCtl):
+    """Reload the shaders whenever the plug changes the picture, until PID has
+    ended. It waits before the first look: a terminal that has only just been
+    started does not know the reload signal yet, and on macOS that ends it."""
+    while True:
+        sleep(seconds)
+        if pid is not None and not is_running(pid):
+            return 0
+        try:
+            ctl = make()        # anew: the panel may have changed the state
+            if ctl.supply_changed_the_picture():
+                _apply_pipeline(ctl, dest, verbose=False)
+        except CrtError as e:
+            print("crtctl: warning: %s" % e, file=sys.stderr)
+
+
+def cmd_supply(ctl, args, dest):
+    if args.watch is not None:
+        if args.supply is not None:
+            raise CrtError("supply: --watch goes without %s" % args.supply)
+        if not 1 <= args.watch <= 86400:
+            raise CrtError("supply: --watch takes 1 to 86400 seconds")
+        # Our own reload signal goes to everything with Ghostty in its command
+        # line, which may be the path of this program.
+        signal.signal(signal.SIGUSR2, signal.SIG_IGN)
+        return watch_supply(dest, args.watch, args.pid)
+    if args.supply is None:
+        print("supply = %s" % supply_text(ctl))
+        return 0
+    changed = ctl.set_supply(args.supply)
+    print("supply = %s" % supply_text(ctl))
+    if not changed:
+        return 0    # no shader changes, so the terminal need not reload
+    return _apply_pipeline(ctl, dest, verbose=False)
+
+
 def cmd_save(ctl, args):
     path = ctl.save_profile(args.name)
     print("saved profile %r -> %s" % (args.name, path))
@@ -1617,6 +2030,10 @@ def cmd_status(ctl, dest):
     if ctl.modified_from_baseline():
         preset += " (modified)"
     print("active preset  %s" % preset)
+    print("at rest        %s" % ctl.rest_summary())
+    print("conditioner    %s, running on %s%s"
+          % (ctl.conditioner, supply_text(ctl),
+             " (at work)" if ctl.conditioner_active() else ""))
     try:
         transport = " ".join(reload_argv(dest))
     except CrtError as e:
@@ -1751,6 +2168,22 @@ def build_parser():
                              "glow: carry (ghosts, default) / degauss / fresh")
     sp.add_argument("style", nargs="?", default=None,
                     choices=["carry", "degauss", "fresh"])
+    sp = sub.add_parser("conditioner", parents=[common],
+                        help="line conditioner: keeps noise, flicker, hum, "
+                             "EMI and interlace out, so that the tube can "
+                             "rest: off (default) / battery / always")
+    sp.add_argument("mode", nargs="?", default=None,
+                    choices=list(CONDITIONER_MODES))
+    sp = sub.add_parser("supply", parents=[common],
+                        help="what the set runs on: auto (default, looks at "
+                             "the computer) / mains / battery")
+    sp.add_argument("supply", nargs="?", default=None, choices=["auto"] + list(SUPPLIES))
+    sp.add_argument("--watch", nargs="?", type=float, const=SUPPLY_WATCH_S, default=None,
+                    metavar="SECONDS",
+                    help="keep looking (every %g s) and reload when the plug "
+                         "changes the picture" % SUPPLY_WATCH_S)
+    sp.add_argument("--pid", type=int, default=None,
+                    help="with --watch: end when this process has ended")
     sub.add_parser("targets", parents=[common],
                    help="list reachable ghostty instances (D-Bus names on "
                         "Linux, processes on macOS)")
@@ -1816,6 +2249,10 @@ def main(argv=None):
             print("swap-style = %s (applies on the next preset switch)"
                   % args.style)
             return 0
+        if args.cmd == "conditioner":
+            return cmd_conditioner(ctl, args, dest)
+        if args.cmd == "supply":
+            return cmd_supply(ctl, args, dest)
         if args.cmd == "save":
             return cmd_save(ctl, args)
         if args.cmd == "load":
